@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Entrega de Chips · Control de Carrera</title>
+  <title>Papaya25 · Control de Carrera</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link
     href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap"
@@ -1065,6 +1065,204 @@
     .print-header {
       display: none;
     }
+
+    /* Papaya25 visual refresh */
+    :root {
+      --bg: #f4f7f9;
+      --surface: #ffffff;
+      --surface-2: #f7f9fb;
+      --surface-3: #edf2f5;
+      --border: #dce5ea;
+      --text: #031521;
+      --text-muted: #62717a;
+      --text-dim: #8b989f;
+      --yellow: #c42221;
+      --green: #139b75;
+      --amber: #d87a1b;
+      --red: #c42221;
+      --blue: #246c91;
+      --radius: 18px;
+    }
+
+    body {
+      background:
+        radial-gradient(circle at 86% 5%, rgba(196,34,33,.08), transparent 24rem),
+        linear-gradient(180deg, #eef4f6 0, #f8fafb 28rem, #f4f7f9 100%);
+      color: var(--text);
+    }
+
+    .topstrip {
+      height: 5px;
+      background: linear-gradient(90deg, #c42221 0 32%, #153752 32% 68%, #031521 68%);
+      opacity: 1;
+    }
+
+    header.app {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      padding: 18px clamp(20px, 4vw, 56px);
+      border: 0;
+      background: linear-gradient(112deg, #031521 0%, #153752 62%, #c42221 145%);
+      box-shadow: 0 14px 36px rgba(3, 21, 33, .18);
+    }
+
+    header.app::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      opacity: .1;
+      background-image: radial-gradient(circle at 12% 35%, #fff 0 1px, transparent 1.5px);
+      background-size: 24px 24px;
+    }
+
+    .brand, .header-right { position: relative; z-index: 1; }
+    .brand { gap: 16px; }
+
+    .brand-badge {
+      width: 58px;
+      height: 58px;
+      border: 0;
+      border-radius: 17px 17px 17px 5px;
+      background: #c42221;
+      color: #fff;
+      font-size: 20px;
+      letter-spacing: .04em;
+      box-shadow: 0 9px 20px rgba(0,0,0,.23);
+      transform: rotate(-2deg);
+    }
+
+    .brand h1 {
+      color: #fff;
+      font-family: 'Inter', sans-serif;
+      font-size: 22px;
+      font-weight: 800;
+      letter-spacing: -.02em;
+    }
+
+    .brand p { color: rgba(255,255,255,.66); }
+
+    .sync-status {
+      background: rgba(255,255,255,.09);
+      border-color: rgba(255,255,255,.16);
+      color: rgba(255,255,255,.76);
+      backdrop-filter: blur(10px);
+    }
+
+    nav.tabs {
+      background: rgba(3,21,33,.44);
+      border-color: rgba(255,255,255,.13);
+      padding: 4px;
+      backdrop-filter: blur(10px);
+    }
+
+    nav.tabs button { color: rgba(255,255,255,.72); padding: 9px 16px; }
+    nav.tabs button.active { background: #fff; color: #031521; box-shadow: 0 5px 14px rgba(0,0,0,.18); }
+    nav.tabs button:not(.active):hover { color: #fff; background: rgba(255,255,255,.1); }
+
+    main { max-width: 1240px; padding: 38px 32px 70px; }
+
+    .view.active::before {
+      content: 'GESTIÓN DEL EVENTO';
+      display: block;
+      margin: 0 0 10px 2px;
+      color: #c42221;
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: .17em;
+    }
+
+    .stat-grid { gap: 18px; margin-bottom: 24px; }
+
+    .stat-card, .panel {
+      background: rgba(255,255,255,.94);
+      border: 1px solid rgba(3,21,33,.08);
+      box-shadow: 0 14px 38px rgba(20,48,63,.07);
+    }
+
+    .stat-card { min-height: 152px; padding: 24px 25px; }
+    .stat-card::before { width: 100%; height: 5px; bottom: auto; }
+    .stat-card::after {
+      content: '';
+      position: absolute;
+      width: 80px;
+      height: 80px;
+      right: -24px;
+      bottom: -28px;
+      border: 14px solid var(--bar-color, #c42221);
+      border-radius: 50%;
+      opacity: .08;
+    }
+
+    .stat-card .lbl { color: #62717a; letter-spacing: .08em; }
+    .stat-card .val { font-family: 'Inter', sans-serif; font-weight: 800; font-size: 43px; letter-spacing: -.05em; }
+    .stat-card .sub { color: #8b989f; }
+    .stat-clickable:hover { transform: translateY(-4px); border-color: rgba(196,34,33,.25); box-shadow: 0 18px 45px rgba(20,48,63,.12); }
+
+    .panel { padding: 26px 28px; margin-bottom: 22px; }
+    .panel h2 { font-family: 'Inter', sans-serif; font-size: 18px; font-weight: 800; letter-spacing: -.02em; }
+
+    .btn {
+      border-color: #d9e2e7;
+      background: #f5f8fa;
+      color: #153752;
+      border-radius: 999px;
+      font-weight: 700;
+    }
+    .btn:hover { background: #eaf0f3; border-color: #c4d0d6; }
+    .btn-primary { background: #c42221; border-color: #c42221; color: #fff; box-shadow: 0 8px 18px rgba(196,34,33,.18); }
+    .btn-primary:hover { background: #a91c1b; border-color: #a91c1b; }
+    .btn-green { background: rgba(19,155,117,.1); border-color: rgba(19,155,117,.22); color: #087f5d; }
+    .btn-blue { background: rgba(36,108,145,.1); border-color: rgba(36,108,145,.22); color: #1d6387; }
+    .btn-red { background: rgba(196,34,33,.08); border-color: rgba(196,34,33,.22); color: #b21f1e; }
+
+    .search-row input, .field-row input[type=text], .heat-row input[type=time], .arrival-time-box input[type=time] {
+      background: #f7f9fb;
+      border-color: #dce5ea;
+      color: #031521;
+      border-radius: 12px;
+    }
+    .search-row input:focus, .field-row input[type=text]:focus { border-color: #c42221; box-shadow: 0 0 0 4px rgba(196,34,33,.08); }
+
+    .chip-filter { background: #f3f6f8; border-color: #dce5ea; color: #64737c; }
+    .chip-filter.active { background: #031521; border-color: #031521; color: #fff; }
+
+    .runner-row, .quick-log-row, .import-summary .pill, .heat-row .heat-name {
+      background: #f7f9fb;
+      border-color: #e0e7eb;
+    }
+    .runner-row { padding: 16px 18px; border-radius: 15px; }
+    .bib-badge { background: #fff; border-style: solid; box-shadow: 0 5px 14px rgba(3,21,33,.06); }
+    .epc-tag { background: #fff; border-color: #e0e7eb; }
+    .epc-tag .epc-val, .clock-live, .elapsed-tag, .results-table .pos { color: #c42221; }
+    .dropzone { border-color: #cbd7dd; background: #f9fbfc; }
+    .dropzone:hover, .dropzone.drag { border-color: #c42221; background: rgba(196,34,33,.03); }
+    .field-note a { color: #c42221; }
+
+    .results-table th { color: #687780; }
+    .results-table td { border-color: #e7edf0; }
+
+    @media (max-width: 1020px) {
+      header.app { position: relative; align-items: flex-start; }
+      .header-right { width: 100%; }
+      nav.tabs { width: 100%; overflow-x: auto; border-radius: 14px; }
+      nav.tabs button { flex: 1 0 auto; }
+    }
+
+    @media (max-width: 620px) {
+      header.app { padding: 16px 18px; }
+      .brand-badge { width: 48px; height: 48px; border-radius: 14px 14px 14px 4px; }
+      .brand h1 { font-size: 19px; }
+      .brand p { font-size: 11.5px; }
+      main { padding: 26px 16px 54px; }
+      .stat-grid { grid-template-columns: 1fr; }
+      .stat-card { min-height: 126px; }
+      .panel { padding: 21px 18px; border-radius: 16px; }
+      .runner-row { align-items: flex-start; }
+      .runner-actions { width: 100%; }
+      .runner-actions .btn { flex: 1; }
+    }
   </style>
 </head>
 
@@ -1075,10 +1273,10 @@
   <header class="app">
     <div class="brand">
       <img id="app-logo" src="" style="display:none; height:52px; border-radius:8px; object-fit:contain;">
-      <div class="brand-badge" id="app-logo-badge">CH</div>
+      <div class="brand-badge" id="app-logo-badge">P25</div>
       <div>
-        <h1>ENTREGA DE CHIPS</h1>
-        <p>Control de retiro y devolución · punto de carrera</p>
+        <h1>PAPAYA25 · CONTROL DE CHIPS</h1>
+        <p>Gestión de entrega, devolución y cronometraje</p>
       </div>
     </div>
     <div class="header-right">
