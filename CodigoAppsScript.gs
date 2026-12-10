@@ -18,7 +18,7 @@ const KEEP_OPS_ROWS = 1500;
 const RUNNER_HEADERS = [
   'bib', 'item', 'name', 'surname', 'gender', 'epc', 'country', 'city', 'id_card', 'birthday', 'age',
   'age_group', 'age_group_2', 'phone', 'email', 'team', 'team_index', 'type', 'area', 'status',
-  'delivered_at', 'returned_at', 'arrival_time', 'arrival_timestamp', 'version', 'updated_at', 'updated_by'
+  'delivered_at', 'returned_at', 'arrival_time', 'arrival_timestamp', 'net_time', 'version', 'updated_at', 'updated_by'
 ];
 const PARTICIPANT_FIELDS = [
   'item', 'name', 'surname', 'gender', 'epc', 'country', 'city', 'id_card', 'birthday', 'age',
@@ -26,7 +26,7 @@ const PARTICIPANT_FIELDS = [
 ];
 const TEXT_RUNNER_COLUMNS = [
   'bib', 'epc', 'id_card', 'birthday', 'phone', 'delivered_at', 'returned_at',
-  'arrival_time', 'arrival_timestamp', 'updated_at', 'updated_by'
+  'arrival_time', 'arrival_timestamp', 'net_time', 'updated_at', 'updated_by'
 ];
 const LOG_HEADERS = ['id', 'bib', 'time', 'recorded_at', 'matched', 'was_official', 'device_id', 'operation_id'];
 const OPS_HEADERS = ['operation_id', 'action', 'device_id', 'processed_at'];
@@ -139,7 +139,8 @@ function route_(ss, data) {
     case 'replaceAll': return mergeRunners_(ss, data.runners || [], data.deviceId);
     case 'upsertRunner': return upsertRunner_(ss, data);
     case 'updateStatus': return updateRunner_(ss, data, ['status', 'delivered_at', 'returned_at']);
-    case 'updateArrival': return updateRunner_(ss, data, ['arrival_time', 'arrival_timestamp']);
+    case 'updateArrival': return updateRunner_(ss, data, ['arrival_time', 'arrival_timestamp', 'net_time']);
+    case 'syncStopwatchResults': return syncStopwatchResults_(ss, data);
     case 'quickArrival': return quickArrival_(ss, data);
     case 'correctQuickArrival': return correctQuickArrival_(ss, data);
     case 'deleteQuickArrival': return deleteQuickArrival_(ss, data);
@@ -273,7 +274,8 @@ function mergeRunners_(ss, incoming, deviceId) {
       delivered_at: old.delivered_at || '',
       returned_at: old.returned_at || '',
       arrival_time: normalizeTimeValue_(old.arrival_time),
-      arrival_timestamp: old.arrival_timestamp || ''
+      arrival_timestamp: old.arrival_timestamp || '',
+      net_time: normalizeTimeValue_(old.net_time)
     };
     byBib[bib] = Object.assign({}, old, raw, operational, {
       bib: bib,
@@ -341,9 +343,11 @@ function updateRunner_(ss, data, fields) {
     const rowValues = sanitizeRowForWrite_(headers, values[row]);
     fields.forEach(function (field) {
       const col = headers.indexOf(field);
-      if (col >= 0) {
+      if (col >= 0 && data[field] !== undefined) {
         const val = data[field];
-        rowValues[col] = (field === 'arrival_time') ? normalizeTimeValue_(val) : (val === undefined || val === null ? '' : val);
+        rowValues[col] = (field === 'arrival_time' || field === 'net_time')
+          ? normalizeTimeValue_(val)
+          : (val === null ? '' : val);
       }
     });
     if (versionCol >= 0) rowValues[versionCol] = currentVersion + 1;
@@ -354,6 +358,81 @@ function updateRunner_(ss, data, fields) {
     return { version: currentVersion + 1 };
   }
   throw new Error('Dorsal no encontrado: ' + data.bib);
+}
+
+function syncStopwatchResults_(ss, data) {
+  const entries = Array.isArray(data.entries) ? data.entries : [];
+  if (!entries.length) return { updatedCount: 0, synced: [], notFound: [] };
+
+  const sheet = ensureSheet_(ss, RUNNERS_SHEET, RUNNER_HEADERS, true);
+  if (sheet.getLastRow() < 2) {
+    return {
+      updatedCount: 0,
+      synced: [],
+      notFound: entries.map(function (e) { return normalizeStr_(e.bib); })
+    };
+  }
+
+  const values = sheet.getDataRange().getValues();
+  const headers = values[0];
+  const bibCol = headers.indexOf('bib');
+  const arrivalCol = headers.indexOf('arrival_time');
+  const arrivalTsCol = headers.indexOf('arrival_timestamp');
+  const netCol = headers.indexOf('net_time');
+  const versionCol = headers.indexOf('version');
+  const updatedAtCol = headers.indexOf('updated_at');
+  const updatedByCol = headers.indexOf('updated_by');
+
+  const rowByBib = {};
+  const rowByNum = {};
+  for (let row = 1; row < values.length; row++) {
+    const rb = normalizeStr_(values[row][bibCol]);
+    if (!rb) continue;
+    rowByBib[rb] = row;
+    if (/^\d+$/.test(rb)) {
+      const numKey = String(parseInt(rb, 10));
+      if (rowByNum[numKey] === undefined) rowByNum[numKey] = row;
+    }
+  }
+
+  const nowIso = panamaIso_(new Date());
+  const synced = [];
+  const notFound = [];
+
+  entries.forEach(function (entry) {
+    const rawBib = normalizeStr_(entry.bib);
+    if (!rawBib) return;
+    let rowIdx = rowByBib[rawBib];
+    if (rowIdx === undefined && /^\d+$/.test(rawBib)) {
+      rowIdx = rowByNum[String(parseInt(rawBib, 10))];
+    }
+    if (rowIdx === undefined) {
+      notFound.push(rawBib);
+      return;
+    }
+
+    const rowValues = sanitizeRowForWrite_(headers, values[rowIdx]);
+    if (netCol >= 0) rowValues[netCol] = normalizeTimeValue_(entry.net_time);
+    if (arrivalCol >= 0 && entry.arrival_time !== undefined) {
+      rowValues[arrivalCol] = normalizeTimeValue_(entry.arrival_time);
+    }
+    if (arrivalTsCol >= 0 && entry.arrival_timestamp !== undefined) {
+      rowValues[arrivalTsCol] = normalizeStr_(entry.arrival_timestamp);
+    }
+    if (versionCol >= 0) rowValues[versionCol] = Number(rowValues[versionCol] || 0) + 1;
+    if (updatedAtCol >= 0) rowValues[updatedAtCol] = nowIso;
+    if (updatedByCol >= 0) rowValues[updatedByCol] = data.deviceId || '';
+
+    values[rowIdx] = rowValues;
+    writeSingleRow_(sheet, rowIdx + 1, headers, rowValues, TEXT_RUNNER_COLUMNS);
+    synced.push(normalizeStr_(rowValues[bibCol]));
+  });
+
+  return {
+    updatedCount: synced.length,
+    synced: synced,
+    notFound: notFound
+  };
 }
 
 function quickArrival_(ss, data) {
@@ -710,7 +789,7 @@ function formatReadCell_(header, val) {
     }
     return panamaIso_(val);
   }
-  if (header === 'arrival_time' || header === 'time') {
+  if (header === 'arrival_time' || header === 'time' || header === 'net_time') {
     return normalizeTimeValue_(val);
   }
   return val;
@@ -747,7 +826,7 @@ function writeObjects_(ss, name, headers, objects, textColumns) {
       return headers.map(function (header) {
         const val = object[header];
         if (val === undefined || val === null) return '';
-        if (header === 'arrival_time' || header === 'time') return normalizeTimeValue_(val);
+        if (header === 'arrival_time' || header === 'time' || header === 'net_time') return normalizeTimeValue_(val);
         return val;
       });
     });
@@ -824,8 +903,8 @@ function normalizeTimeValue_(val) {
     const m = match[2];
     const s = match[3] ? ('0' + match[3]).slice(-2) : '00';
     if (match[4] !== undefined) {
-      const cc = (match[4] + '00').slice(0, 2);
-      return h + ':' + m + ':' + s + '.' + cc;
+      const frac = match[4].length === 3 ? match[4] : (match[4] + '00').slice(0, 2);
+      return h + ':' + m + ':' + s + '.' + frac;
     }
     return h + ':' + m + ':' + s;
   }

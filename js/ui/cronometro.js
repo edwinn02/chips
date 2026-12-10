@@ -1,5 +1,7 @@
-import { state } from '../state.js';
+import { state, persistRunnersAndConfig } from '../state.js';
 import { escapeHtml, fullName, newId } from '../utils.js';
+import { panamaParts } from '../timing.js';
+import { submitOperation } from '../api.js';
 import { showToast } from './toast.js';
 import { playFeedback } from './sound.js';
 
@@ -22,6 +24,7 @@ function migrateLap(raw) {
   if (lap.bib === undefined) {
     lap.bib = lap.label ? String(lap.label).trim() : '';
   }
+  if (lap.synced === undefined) lap.synced = false;
   return lap;
 }
 
@@ -49,12 +52,41 @@ function loadSession() {
 
 let sw = loadSession();
 let rafId = null;
+let wakeLockSentinel = null;
+let lastDeleted = null;
+let undoTimer = null;
 
 function saveSession() {
   if (typeof localStorage === 'undefined') return;
   try {
     localStorage.setItem(STOPWATCH_STORAGE_KEY, JSON.stringify(sw));
   } catch (_) {}
+}
+
+async function acquireWakeLock() {
+  if (typeof navigator === 'undefined' || !navigator.wakeLock) return;
+  try {
+    if (!wakeLockSentinel) {
+      wakeLockSentinel = await navigator.wakeLock.request('screen');
+      wakeLockSentinel.addEventListener('release', () => {
+        wakeLockSentinel = null;
+      });
+    }
+  } catch (_) {}
+}
+
+function releaseWakeLock() {
+  if (!wakeLockSentinel) return;
+  try {
+    wakeLockSentinel.release();
+  } catch (_) {}
+  wakeLockSentinel = null;
+}
+
+export function handleStopwatchVisibility() {
+  if (typeof document !== 'undefined' && document.visibilityState === 'visible' && sw.running) {
+    acquireWakeLock();
+  }
 }
 
 export function formatStopwatchMs(totalMs) {
@@ -78,6 +110,13 @@ export function getStopwatchElapsedMs(nowEpoch = Date.now()) {
   return sw.accumulatedMs;
 }
 
+export function normalizeBibKey(rawBib) {
+  const clean = String(rawBib || '').trim();
+  if (!clean) return '';
+  if (/^\d+$/.test(clean)) return String(parseInt(clean, 10));
+  return clean.toLowerCase();
+}
+
 export function findRunnerByBib(rawBib, runnersList = state.runners) {
   const clean = String(rawBib || '').trim();
   if (!clean) return null;
@@ -85,7 +124,6 @@ export function findRunnerByBib(rawBib, runnersList = state.runners) {
   const exact = runnersList.find(r => String(r.bib || '').trim() === clean);
   if (exact) return exact;
 
-  // Coincidencia numérica ignorando ceros a la izquierda (ej: "15" ↔ "015")
   if (/^\d+$/.test(clean)) {
     const asNum = String(parseInt(clean, 10));
     const numMatch = runnersList.find(r => {
@@ -95,13 +133,26 @@ export function findRunnerByBib(rawBib, runnersList = state.runners) {
     if (numMatch) return numMatch;
   }
 
-  // Si escribió "15 - algo", probar el primer token
   const firstToken = clean.split(/[\s\-·,]+/)[0];
   if (firstToken && firstToken !== clean) {
     return findRunnerByBib(firstToken, runnersList);
   }
 
   return null;
+}
+
+export function getDuplicateBibKeys(laps = sw.laps) {
+  const counts = new Map();
+  for (const lap of laps) {
+    const key = normalizeBibKey(lap.bib);
+    if (!key) continue;
+    counts.set(key, (counts.get(key) || 0) + 1);
+  }
+  const dups = new Set();
+  for (const [key, count] of counts.entries()) {
+    if (count > 1) dups.add(key);
+  }
+  return dups;
 }
 
 function formatCaptureMeta(iso) {
@@ -122,8 +173,18 @@ function formatCaptureMeta(iso) {
   return `${time} · ${date}`;
 }
 
-function buildRunnerDisplayHtml(bibValue, matched) {
+function captureIsoToPanamaClock(iso) {
+  const d = new Date(iso || Date.now());
+  if (isNaN(d.getTime())) return '';
+  const p = panamaParts(d);
+  return `${p.hour}:${p.minute}:${p.second}.${p.cc}`;
+}
+
+function buildRunnerDisplayHtml(bibValue, matched, isDup, isSynced) {
   const clean = String(bibValue || '').trim();
+  const dupBadge = isDup ? `<span class="sw-dup-badge">⚠ Dorsal duplicado</span>` : '';
+  const syncBadge = isSynced ? `<span class="sw-sync-badge">☁ En Resultados</span>` : '';
+
   if (!clean) {
     return `<span class="sw-name-empty">Escribe el dorsal para mostrar el participante</span>`;
   }
@@ -135,12 +196,14 @@ function buildRunnerDisplayHtml(bibValue, matched) {
     return `
       <span class="sw-name-found">${escapeHtml(name)}</span>
       ${details ? `<span class="sw-name-details">${escapeHtml(details)}</span>` : ''}
+      ${dupBadge}
+      ${syncBadge}
     `;
   }
   if (!state.runners.length) {
-    return `<span class="sw-name-warn">Dorsal #${escapeHtml(clean)} · base de datos aún no cargada</span>`;
+    return `<span class="sw-name-warn">Dorsal #${escapeHtml(clean)} · base de datos aún no cargada</span> ${dupBadge}`;
   }
-  return `<span class="sw-name-warn">Dorsal #${escapeHtml(clean)} no encontrado en la base</span>`;
+  return `<span class="sw-name-warn">Dorsal #${escapeHtml(clean)} no encontrado en la base</span> ${dupBadge}`;
 }
 
 function updateDisplayNodes() {
@@ -157,6 +220,21 @@ function updateDisplayNodes() {
   if (lapLabelEl) lapLabelEl.textContent = `Marca ${String(nextNum).padStart(2, '0')}`;
   if (lapTimeEl) lapTimeEl.textContent = formatStopwatchMs(currentSplit);
   if (seriesEl) seriesEl.textContent = `SERIE ${String(sw.series).padStart(2, '0')}`;
+}
+
+function updateSyncButtonLabel() {
+  const syncBtn = document.getElementById('btn-sw-sync');
+  if (!syncBtn) return;
+  const pendingCount = sw.laps.filter(l => !l.synced && findRunnerByBib(l.bib)).length;
+  syncBtn.textContent = pendingCount > 0
+    ? `☁ Guardar en Resultados (${pendingCount})`
+    : '☁ Guardar en Resultados';
+}
+
+function updateUndoButtonUI() {
+  const undoBtn = document.getElementById('btn-sw-undo');
+  if (!undoBtn) return;
+  undoBtn.style.display = lastDeleted ? 'inline-flex' : 'none';
 }
 
 function startRafLoop() {
@@ -194,6 +272,8 @@ export function updateStopwatchButtons() {
   if (sortBtn) {
     sortBtn.textContent = sw.sortByRanking ? '🕒 Ver orden de llegada' : '🏆 Ver ranking';
   }
+  updateSyncButtonLabel();
+  updateUndoButtonUI();
 }
 
 export function toggleStopwatch() {
@@ -202,11 +282,13 @@ export function toggleStopwatch() {
     sw.startedAtEpoch = null;
     sw.running = false;
     stopRafLoop();
+    releaseWakeLock();
     playFeedback('capture');
   } else {
     sw.startedAtEpoch = Date.now();
     sw.running = true;
     startRafLoop();
+    acquireWakeLock();
     playFeedback('start');
   }
   saveSession();
@@ -235,7 +317,8 @@ export function markStopwatchLap() {
     totalMs,
     splitMs,
     capturedAtIso: new Date(nowEpoch).toISOString(),
-    bib: ''
+    bib: '',
+    synced: false
   };
 
   sw.laps.unshift(lap);
@@ -251,6 +334,7 @@ export function markStopwatchLap() {
 
   updateDisplayNodes();
   renderStopwatchLaps();
+  updateSyncButtonLabel();
 }
 
 export function resetStopwatchClock() {
@@ -263,6 +347,7 @@ export function resetStopwatchClock() {
     sw.series += 1;
   }
   stopRafLoop();
+  releaseWakeLock();
   saveSession();
   updateStopwatchButtons();
   updateDisplayNodes();
@@ -277,7 +362,9 @@ export function clearStopwatchSession() {
   if (!sw.laps.length && sw.accumulatedMs === 0) return;
   if (!confirm('¿Borrar todas las marcas de la sesión actual del cronómetro?')) return;
   sw = defaultSession();
+  lastDeleted = null;
   stopRafLoop();
+  releaseWakeLock();
   saveSession();
   updateStopwatchButtons();
   updateDisplayNodes();
@@ -292,24 +379,153 @@ export function toggleStopwatchRanking() {
   renderStopwatchLaps();
 }
 
+function refreshAllNameBadgesInPlace() {
+  const dups = getDuplicateBibKeys();
+  for (const lap of sw.laps) {
+    const nameBox = document.querySelector(`[data-sw-name-box="${CSS.escape(lap.id)}"]`);
+    if (!nameBox) continue;
+    const matched = findRunnerByBib(lap.bib);
+    const isDup = dups.has(normalizeBibKey(lap.bib));
+    nameBox.innerHTML = buildRunnerDisplayHtml(lap.bib, matched, isDup, lap.synced);
+    const row = nameBox.closest('.sw-lap-row');
+    if (row) row.classList.toggle('sw-lap-dup', isDup);
+  }
+}
+
 export function updateStopwatchLapBib(lapId, newBib) {
   const lap = sw.laps.find(l => l.id === lapId);
   if (!lap) return;
   lap.bib = newBib;
+  lap.synced = false;
   saveSession();
-
-  const nameBox = document.querySelector(`[data-sw-name-box="${CSS.escape(lapId)}"]`);
-  if (nameBox) {
-    const matched = findRunnerByBib(newBib);
-    nameBox.innerHTML = buildRunnerDisplayHtml(newBib, matched);
-  }
+  refreshAllNameBadgesInPlace();
+  updateSyncButtonLabel();
 }
 
 export function deleteStopwatchLap(lapId) {
-  sw.laps = sw.laps.filter(l => l.id !== lapId);
+  const index = sw.laps.findIndex(l => l.id === lapId);
+  if (index < 0) return;
+  const [removed] = sw.laps.splice(index, 1);
+  lastDeleted = { lap: removed, index };
+  clearTimeout(undoTimer);
+  undoTimer = setTimeout(() => {
+    lastDeleted = null;
+    updateUndoButtonUI();
+  }, 10000);
+
   saveSession();
   updateDisplayNodes();
   renderStopwatchLaps();
+  updateStopwatchButtons();
+  showToast('Marca eliminada · puedes tocar "Deshacer" durante 10 segundos');
+}
+
+export function undoDeleteStopwatchLap() {
+  if (!lastDeleted) return;
+  const { lap, index } = lastDeleted;
+  const safeIndex = Math.min(index, sw.laps.length);
+  sw.laps.splice(safeIndex, 0, lap);
+  lastDeleted = null;
+  clearTimeout(undoTimer);
+  saveSession();
+  updateDisplayNodes();
+  renderStopwatchLaps();
+  updateStopwatchButtons();
+  showToast('Marca restaurada');
+}
+
+/**
+ * Sincroniza los tiempos netos del Cronómetro hacia Resultados locales y Google Sheets.
+ */
+export async function syncStopwatchToSheets({ onAfterSync } = {}) {
+  const candidates = sw.laps
+    .map(lap => ({ lap, runner: findRunnerByBib(lap.bib) }))
+    .filter(item => !!item.runner);
+
+  if (!candidates.length) {
+    showToast('Asigna al menos un dorsal válido de tu base de datos antes de guardar en Resultados', true);
+    return;
+  }
+
+  const dups = getDuplicateBibKeys();
+  if (dups.size > 0) {
+    const dupList = Array.from(dups).map(b => `#${b}`).join(', ');
+    if (!confirm(`Atención: hay dorsales repetidos (${dupList}). Si continúas, se enviará el mejor (menor) tiempo de cada dorsal repetido. ¿Continuar?`)) {
+      return;
+    }
+  }
+
+  // Por cada dorsal único, conservar el menor tiempo (en caso de duplicados)
+  const bestByBib = new Map();
+  for (const item of candidates) {
+    const bib = item.runner.bib;
+    const prev = bestByBib.get(bib);
+    if (!prev || item.lap.totalMs < prev.lap.totalMs) {
+      bestByBib.set(bib, item);
+    }
+  }
+
+  const entries = [];
+  for (const { lap, runner } of bestByBib.values()) {
+    const netTime = formatStopwatchMs(lap.totalMs);
+    const arrivalTime = captureIsoToPanamaClock(lap.capturedAtIso);
+    const arrivalTs = lap.capturedAtIso || new Date().toISOString();
+
+    runner.net_time = netTime;
+    runner.arrival_time = arrivalTime;
+    runner.arrival_timestamp = arrivalTs;
+
+    state.pendingLocalEdits[runner.bib] = {
+      ...state.pendingLocalEdits[runner.bib],
+      net_time: netTime,
+      arrival_time: arrivalTime,
+      arrival_timestamp: arrivalTs,
+      expectedVersion: runner.version || 0,
+      updatedAt: Date.now()
+    };
+
+    entries.push({
+      bib: runner.bib,
+      net_time: netTime,
+      arrival_time: arrivalTime,
+      arrival_timestamp: arrivalTs
+    });
+  }
+
+  persistRunnersAndConfig();
+
+  // Marcar como sincronizadas localmente
+  for (const { lap } of bestByBib.values()) {
+    lap.synced = true;
+  }
+  saveSession();
+  renderStopwatchLaps();
+  updateSyncButtonLabel();
+  if (onAfterSync) onAfterSync();
+
+  if (!state.gasUrl) {
+    playFeedback('ok');
+    showToast(`✓ ${entries.length} tiempo(s) guardados en Resultados locales (conecta Google Sheets para sincronizar en la nube)`);
+    return;
+  }
+
+  try {
+    const result = await submitOperation(
+      'syncStopwatchResults',
+      { entries },
+      { description: `Sincronizar ${entries.length} tiempos del cronómetro` }
+    );
+    playFeedback('ok');
+    if (result && result.queued) {
+      showToast(`✓ ${entries.length} tiempo(s) guardados en Resultados y encolados para Google Sheets`);
+    } else {
+      showToast(`☁ ${result.updatedCount || entries.length} tiempo(s) sincronizados con Google Sheets y Resultados`);
+    }
+  } catch (err) {
+    if (err.serverRejected && err.message && err.message.includes('Acción no reconocida')) {
+      showToast('Actualiza CodigoAppsScript.gs en tu Google Sheet (Nueva versión) para sincronizar tiempos del Cronómetro a la nube. Ya están visibles en Resultados locales.', true);
+    }
+  }
 }
 
 export function renderStopwatchLaps() {
@@ -317,7 +533,6 @@ export function renderStopwatchLaps() {
   const countEl = document.getElementById('sw-session-count');
   if (!list) return;
 
-  // No reconstruir el DOM si el usuario está escribiendo un dorsal dentro de la lista
   if (document.activeElement && list.contains(document.activeElement)) {
     return;
   }
@@ -339,6 +554,7 @@ export function renderStopwatchLaps() {
     return;
   }
 
+  const dups = getDuplicateBibKeys();
   const multipleSeries = new Set(sw.laps.map(l => l.series)).size > 1;
   const ordered = sw.sortByRanking
     ? [...sw.laps].sort((a, b) => a.totalMs - b.totalMs)
@@ -351,13 +567,14 @@ export function renderStopwatchLaps() {
         : String(lap.num).padStart(2, '0');
       const bibVal = lap.bib || '';
       const matched = findRunnerByBib(bibVal);
+      const isDup = dups.has(normalizeBibKey(bibVal));
       const safeId = escapeHtml(lap.id);
       const seriesTag = multipleSeries
         ? `<span class="sw-series-tag">S${String(lap.series).padStart(2, '0')}</span>`
         : '';
 
       return `
-        <div class="sw-lap-row">
+        <div class="sw-lap-row ${isDup ? 'sw-lap-dup' : ''}">
           <div class="sw-lap-num ${sw.sortByRanking && idx < 3 ? 'sw-medal-' + (idx + 1) : ''}">${badgeNum}</div>
           <div class="sw-lap-bib-wrap">
             ${seriesTag}
@@ -373,7 +590,7 @@ export function renderStopwatchLaps() {
           </div>
           <div class="sw-lap-center">
             <div class="sw-runner-name-box" data-sw-name-box="${safeId}">
-              ${buildRunnerDisplayHtml(bibVal, matched)}
+              ${buildRunnerDisplayHtml(bibVal, matched, isDup, lap.synced)}
             </div>
             <div class="sw-lap-meta">
               <span>${escapeHtml(formatCaptureMeta(lap.capturedAtIso))}</span>
@@ -521,5 +738,8 @@ export function renderStopwatchView() {
   updateStopwatchButtons();
   updateDisplayNodes();
   renderStopwatchLaps();
-  if (sw.running) startRafLoop();
+  if (sw.running) {
+    startRafLoop();
+    acquireWakeLock();
+  }
 }

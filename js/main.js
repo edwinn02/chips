@@ -65,6 +65,9 @@ import {
   toggleStopwatchRanking,
   updateStopwatchLapBib,
   deleteStopwatchLap,
+  undoDeleteStopwatchLap,
+  syncStopwatchToSheets,
+  handleStopwatchVisibility,
   exportStopwatchExcel,
   exportStopwatchPdf
 } from './ui/cronometro.js';
@@ -376,6 +379,7 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   // Botones y delegación de la vista Cronómetro
+  document.addEventListener('visibilitychange', handleStopwatchVisibility);
   document.getElementById('btn-sw-toggle').addEventListener('click', e => {
     e.currentTarget.blur();
     toggleStopwatch();
@@ -387,6 +391,20 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('btn-sw-reset').addEventListener('click', e => {
     e.currentTarget.blur();
     resetStopwatchClock();
+  });
+  document.getElementById('btn-sw-sync').addEventListener('click', e => {
+    e.currentTarget.blur();
+    syncStopwatchToSheets({
+      onAfterSync: () => {
+        populateResultsCategorySelect();
+        renderResults();
+        renderArrivalList();
+      }
+    });
+  });
+  document.getElementById('btn-sw-undo').addEventListener('click', e => {
+    e.currentTarget.blur();
+    undoDeleteStopwatchLap();
   });
   document.getElementById('btn-sw-sort').addEventListener('click', e => {
     e.currentTarget.blur();

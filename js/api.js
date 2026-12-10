@@ -191,7 +191,8 @@ export async function syncFromSheet(showLoadingState = false, forceFull = false)
         delivered_at: pending.delivered_at !== undefined ? pending.delivered_at : sr.delivered_at,
         returned_at: pending.returned_at !== undefined ? pending.returned_at : sr.returned_at,
         arrival_time: pending.arrival_time !== undefined ? pending.arrival_time : sr.arrival_time,
-        arrival_timestamp: pending.arrival_timestamp !== undefined ? pending.arrival_timestamp : sr.arrival_timestamp
+        arrival_timestamp: pending.arrival_timestamp !== undefined ? pending.arrival_timestamp : sr.arrival_timestamp,
+        net_time: pending.net_time !== undefined ? pending.net_time : sr.net_time
       };
     });
 

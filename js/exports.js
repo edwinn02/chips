@@ -41,7 +41,7 @@ export function exportArrivalsToExcel() {
     showToast('No se pudo cargar la librería de Excel. Verifica tu conexión a internet.', true);
     return;
   }
-  const registered = state.runners.filter(r => !!r.arrival_time);
+  const registered = state.runners.filter(r => !!(r.arrival_time || r.net_time));
   registered.sort((a, b) =>
     (a.arrival_timestamp || a.arrival_time || '').localeCompare(b.arrival_timestamp || b.arrival_time || '')
   );

@@ -2046,6 +2046,29 @@ main {
   color: #d87a1b;
 }
 
+.sw-dup-badge {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #b21f1e;
+  background: rgba(196, 34, 33, .12);
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+
+.sw-sync-badge {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #1d6387;
+  background: rgba(36, 108, 145, .12);
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+
+.sw-lap-row.sw-lap-dup {
+  border-color: rgba(196, 34, 33, .55);
+  background: rgba(196, 34, 33, .04);
+}
+
 .sw-lap-center {
   flex: 1;
   min-width: 150px;

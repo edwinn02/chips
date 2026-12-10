@@ -53,8 +53,8 @@ export function sanitizeTime(t) {
 
     const base = `${String(h).padStart(2, '0')}:${m}:${s}`;
     if (timeMatch[4] !== undefined) {
-      const cc = (timeMatch[4] + '00').slice(0, 2);
-      return `${base}.${cc}`;
+      const frac = timeMatch[4].length === 3 ? timeMatch[4] : (timeMatch[4] + '00').slice(0, 2);
+      return `${base}.${frac}`;
     }
     return base;
   }
@@ -64,14 +64,17 @@ export function sanitizeTime(t) {
 export function timeStrToMs(t) {
   if (!t) return null;
   const clean = sanitizeTime(t);
-  const match = clean.match(/^(\d{2}):(\d{2}):(\d{2})(?:\.(\d{2}))?$/);
+  const match = clean.match(/^(\d{2}):(\d{2}):(\d{2})(?:\.(\d{2,3}))?$/);
   if (!match) return null;
   const h = Number(match[1]);
   const m = Number(match[2]);
   const s = Number(match[3]);
-  const cc = match[4] ? Number(match[4]) : 0;
-  if ([h, m, s, cc].some(isNaN)) return null;
-  return ((h * 3600 + m * 60 + s) * 1000) + cc * 10;
+  let fracMs = 0;
+  if (match[4]) {
+    fracMs = match[4].length === 3 ? Number(match[4]) : Number(match[4]) * 10;
+  }
+  if ([h, m, s, fracMs].some(isNaN)) return null;
+  return ((h * 3600 + m * 60 + s) * 1000) + fracMs;
 }
 
 export function timeStrToSeconds(t) {
@@ -103,7 +106,11 @@ export function msToClock(totalMs, showCentis = true) {
   const s = totalSec % 60;
   const base = [h, m, s].map(n => String(n).padStart(2, '0')).join(':');
   if (!showCentis) return base;
-  const cc = String(Math.floor((clamped % 1000) / 10)).padStart(2, '0');
+  const remMs = clamped % 1000;
+  if (remMs % 10 !== 0) {
+    return `${base}.${String(remMs).padStart(3, '0')}`;
+  }
+  const cc = String(Math.floor(remMs / 10)).padStart(2, '0');
   return `${base}.${cc}`;
 }
 
@@ -124,7 +131,15 @@ function findHeatStart(item, heatStartTimes) {
 }
 
 export function getElapsedMs(runner, heatStartTimes) {
-  if (!runner || !runner.arrival_time) return null;
+  if (!runner) return null;
+
+  // Prioridad 1: tiempo neto directo registrado desde el Cronómetro (ideal para salidas por pareja)
+  if (runner.net_time) {
+    const netMs = timeStrToMs(runner.net_time);
+    if (netMs !== null && netMs >= 0) return netMs;
+  }
+
+  if (!runner.arrival_time) return null;
   const heatStart = findHeatStart(runner.item, heatStartTimes);
   if (!heatStart) return null;
 

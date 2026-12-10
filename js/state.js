@@ -23,6 +23,7 @@ export function normalizeRunner(r) {
     returned_at: r.returned_at || null,
     arrival_time: sanitizeTime(r.arrival_time),
     arrival_timestamp: r.arrival_timestamp || '',
+    net_time: sanitizeTime(r.net_time),
     version: Number(r.version || 0)
   };
 }

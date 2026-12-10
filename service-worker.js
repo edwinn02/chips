@@ -1,5 +1,5 @@
-const CACHE_NAME = 'carrera-chips-v6';
-const CDN_CACHE_NAME = 'carrera-chips-cdn-v6';
+const CACHE_NAME = 'carrera-chips-v7';
+const CDN_CACHE_NAME = 'carrera-chips-cdn-v7';
 
 const APP_SHELL = [
   './',
