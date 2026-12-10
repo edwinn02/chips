@@ -1,40 +1,5 @@
 import { PANAMA_TIME_ZONE } from './config.js';
-import { normalizeGender } from './utils.js';
-
-export function sanitizeTime(t) {
-  if (!t) return '';
-  const str = String(t).trim();
-  const timeMatch = str.match(/(\d{1,2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?/);
-  if (timeMatch) {
-    const h = timeMatch[1].padStart(2, '0');
-    const m = timeMatch[2];
-    const s = timeMatch[3] ? timeMatch[3].padStart(2, '0') : '00';
-    if (timeMatch[4] !== undefined) {
-      const cc = (timeMatch[4] + '00').slice(0, 2);
-      return `${h}:${m}:${s}.${cc}`;
-    }
-    return `${h}:${m}:${s}`;
-  }
-  return str;
-}
-
-export function timeStrToMs(t) {
-  if (!t) return null;
-  const clean = sanitizeTime(t);
-  const match = clean.match(/^(\d{2}):(\d{2}):(\d{2})(?:\.(\d{2}))?$/);
-  if (!match) return null;
-  const h = Number(match[1]);
-  const m = Number(match[2]);
-  const s = Number(match[3]);
-  const cc = match[4] ? Number(match[4]) : 0;
-  if ([h, m, s, cc].some(isNaN)) return null;
-  return ((h * 3600 + m * 60 + s) * 1000) + cc * 10;
-}
-
-export function timeStrToSeconds(t) {
-  const ms = timeStrToMs(t);
-  return ms === null ? null : ms / 1000;
-}
+import { norm, normalizeGender } from './utils.js';
 
 export function panamaParts(date) {
   const parts = new Intl.DateTimeFormat('en-CA', {
@@ -59,6 +24,61 @@ export function panamaParts(date) {
   return out;
 }
 
+export function sanitizeTime(t) {
+  if (!t) return '';
+  const str = String(t).trim();
+  if (!str) return '';
+
+  // Si es un ISO string completo con zona/fecha (ej: 2026-08-07T14:30:00.450-05:00)
+  if (str.includes('T') && (str.endsWith('Z') || /[+-]\d{2}:\d{2}$/.test(str))) {
+    const d = new Date(str);
+    if (!isNaN(d.getTime())) {
+      const p = panamaParts(d);
+      return d.getMilliseconds() > 0 ? `${p.hour}:${p.minute}:${p.second}.${p.cc}` : `${p.hour}:${p.minute}:${p.second}`;
+    }
+  }
+
+  // Detectar AM / PM (case-insensitive, soporta PM, AM, p.m., a.m.)
+  const isPM = /p\.?m\.?/i.test(str);
+  const isAM = /a\.?m\.?/i.test(str);
+
+  const timeMatch = str.match(/(\d{1,2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?/);
+  if (timeMatch) {
+    let h = parseInt(timeMatch[1], 10);
+    const m = timeMatch[2].padStart(2, '0');
+    const s = timeMatch[3] ? timeMatch[3].padStart(2, '0') : '00';
+
+    if (isPM && h < 12) h += 12;
+    if (isAM && h === 12) h = 0;
+
+    const base = `${String(h).padStart(2, '0')}:${m}:${s}`;
+    if (timeMatch[4] !== undefined) {
+      const cc = (timeMatch[4] + '00').slice(0, 2);
+      return `${base}.${cc}`;
+    }
+    return base;
+  }
+  return str;
+}
+
+export function timeStrToMs(t) {
+  if (!t) return null;
+  const clean = sanitizeTime(t);
+  const match = clean.match(/^(\d{2}):(\d{2}):(\d{2})(?:\.(\d{2}))?$/);
+  if (!match) return null;
+  const h = Number(match[1]);
+  const m = Number(match[2]);
+  const s = Number(match[3]);
+  const cc = match[4] ? Number(match[4]) : 0;
+  if ([h, m, s, cc].some(isNaN)) return null;
+  return ((h * 3600 + m * 60 + s) * 1000) + cc * 10;
+}
+
+export function timeStrToSeconds(t) {
+  const ms = timeStrToMs(t);
+  return ms === null ? null : ms / 1000;
+}
+
 export function officialNow(serverClockOffsetMs = 0) {
   return new Date(Date.now() + serverClockOffsetMs);
 }
@@ -75,7 +95,8 @@ export function officialTimestamp(serverClockOffsetMs = 0) {
 
 export function msToClock(totalMs, showCentis = true) {
   if (totalMs === null || totalMs === undefined || isNaN(totalMs)) return '—';
-  const clamped = Math.max(0, Math.round(totalMs));
+  if (totalMs < 0) return '⚠ Llegada anterior a salida';
+  const clamped = Math.round(totalMs);
   const totalSec = Math.floor(clamped / 1000);
   const h = Math.floor(totalSec / 3600);
   const m = Math.floor((totalSec % 3600) / 60);
@@ -91,16 +112,35 @@ export function secondsToClock(totalSeconds, showCentis = false) {
   return msToClock(totalSeconds * 1000, showCentis);
 }
 
+function findHeatStart(item, heatStartTimes) {
+  if (!heatStartTimes) return null;
+  if (heatStartTimes[item]) return heatStartTimes[item];
+  const target = norm(item).toLowerCase();
+  if (!target) return null;
+  for (const key in heatStartTimes) {
+    if (norm(key).toLowerCase() === target) return heatStartTimes[key];
+  }
+  return null;
+}
+
 export function getElapsedMs(runner, heatStartTimes) {
   if (!runner || !runner.arrival_time) return null;
-  const startMap = heatStartTimes || {};
-  const heatStart = startMap[runner.item];
+  const heatStart = findHeatStart(runner.item, heatStartTimes);
   if (!heatStart) return null;
+
   const arrivalMs = timeStrToMs(runner.arrival_time);
   const startMs = timeStrToMs(heatStart);
   if (arrivalMs === null || startMs === null) return null;
+
   let diff = arrivalMs - startMs;
-  if (diff < 0) diff += 24 * 3600 * 1000;
+  if (diff < 0) {
+    // Solo ajustar +24h si el inicio fue de noche (>=18:00) y la llegada fue de madrugada (<=06:00)
+    if (startMs >= 18 * 3600 * 1000 && arrivalMs <= 6 * 3600 * 1000) {
+      diff += 24 * 3600 * 1000;
+    } else {
+      return diff;
+    }
+  }
   return diff;
 }
 
@@ -127,7 +167,7 @@ export function computeResults(runners, heatStartTimes, filters = {}) {
 
   for (const r of runners) {
     const elapsedMs = getElapsedMs(r, heatStartTimes);
-    if (elapsedMs !== null) {
+    if (elapsedMs !== null && elapsedMs >= 0) {
       withTime.push({ r, elapsedMs, elapsed: elapsedMs / 1000, isOverall: false });
     } else {
       pending.push(r);

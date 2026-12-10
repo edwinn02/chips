@@ -69,15 +69,19 @@ test('panamaParts formatea medianoche como 00 y nunca 24', () => {
 test('utilidades de tiempo, centésimas y cruce de medianoche', () => {
   assert.equal(sanitizeTime('7:05'), '07:05:00');
   assert.equal(sanitizeTime('7:05:12.4'), '07:05:12.40');
+  assert.equal(sanitizeTime('2:15:30 PM'), '14:15:30');
+  assert.equal(sanitizeTime('12:05 a.m.'), '00:05:00');
   assert.equal(sanitizeTime('1899-12-30T07:15:32.789'), '07:15:32.78');
   assert.equal(timeStrToMs('01:02:03.45'), 3723450);
   assert.equal(timeStrToSeconds('01:02:03'), 3723);
   assert.equal(msToClock(3723450, true), '01:02:03.45');
+  assert.equal(msToClock(-5000, true), '⚠ Llegada anterior a salida');
   assert.equal(secondsToClock(3723), '01:02:03');
 
   const heatStartTimes = { '5K': '07:00:00.25', 'NOCTURNA': '23:50:00.00' };
   assert.equal(getElapsedMs({ item: '5K', arrival_time: '07:01:24.60' }, heatStartTimes), 84350);
   assert.equal(msToClock(getElapsedMs({ item: '5K', arrival_time: '07:01:24.60' }, heatStartTimes), true), '00:01:24.35');
+  assert.equal(getElapsedMs({ item: '5K', arrival_time: '06:55:00.00' }, heatStartTimes) < 0, true);
   assert.equal(getElapsedSeconds({ item: 'NOCTURNA', arrival_time: '00:10:00' }, heatStartTimes), 1200);
 });
 

@@ -222,7 +222,11 @@ export function renderArrivalList() {
 
         let statusLine;
         if (r.arrival_time && elapsedMs !== null) {
-          statusLine = `Llegó a las <span class="mono">${escapeHtml(r.arrival_time)}</span> · tiempo neto <span class="elapsed-tag">${msToClock(elapsedMs, true)}</span>`;
+          if (elapsedMs < 0) {
+            statusLine = `Llegó a las <span class="mono">${escapeHtml(r.arrival_time)}</span> · <span class="elapsed-tag" style="color:var(--red);">⚠ Hora de llegada anterior a la salida</span>`;
+          } else {
+            statusLine = `Llegó a las <span class="mono">${escapeHtml(r.arrival_time)}</span> · tiempo neto <span class="elapsed-tag">${msToClock(elapsedMs, true)}</span>`;
+          }
         } else if (r.arrival_time && !heatStart) {
           statusLine = `Llegó a las <span class="mono">${escapeHtml(r.arrival_time)}</span> · falta iniciar o configurar la salida del heat ${escapeHtml(r.item || '(sin heat)')}`;
         } else {
@@ -374,7 +378,7 @@ export async function saveArrivalValue(bib, timeStr, { onAfterUpdate } = {}) {
 
   if (cleanTime && (state.raceConfig.heatStartTimes || {})[r.item]) {
     const elapsedMs = getElapsedMs({ ...r, arrival_time: cleanTime }, state.raceConfig.heatStartTimes);
-    if (elapsedMs !== null && elapsedMs < MIN_ARRIVAL_ELAPSED_MS) {
+    if (elapsedMs !== null && elapsedMs >= 0 && elapsedMs < MIN_ARRIVAL_ELAPSED_MS) {
       r.arrival_time = prevArrivalTime;
       r.arrival_timestamp = prevArrivalTs;
       playFeedback('error');
