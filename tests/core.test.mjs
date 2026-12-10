@@ -23,6 +23,7 @@ import {
   computeResults
 } from '../js/timing.js';
 import { buildHeaderMap, validateImportRows } from '../js/importer.js';
+import { formatStopwatchMs } from '../js/ui/cronometro.js';
 
 test('escapeHtml protege contra XSS y comillas en nombres', () => {
   assert.equal(escapeHtml("O'Connor"), 'O&#39;Connor');
@@ -131,6 +132,12 @@ test('computeResults calcula Top 3 Absoluto por separado en cada prueba/heat', (
   });
   assert.deepEqual(res5k.filteredWithTime.map(x => x.r.bib), ['4']);
   assert.equal(normalizeGender('Femenino'), 'F');
+});
+
+test('formatStopwatchMs formatea milisegundos con precisión exacta', () => {
+  assert.equal(formatStopwatchMs(0), '00:00:00.000');
+  assert.equal(formatStopwatchMs(9428), '00:00:09.428');
+  assert.equal(formatStopwatchMs(3723005), '01:02:03.005');
 });
 
 test('validateImportRows detecta alias en español y duplicados de dorsal/EPC', () => {

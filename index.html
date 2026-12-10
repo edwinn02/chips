@@ -45,6 +45,7 @@
       <nav class="tabs">
         <button class="active" data-view="dashboard">Dashboard</button>
         <button data-view="entrega">Entrega</button>
+        <button data-view="cronometro">Cronómetro</button>
         <button id="nav-llegadas" data-view="llegadas" style="display:none;">Llegadas</button>
         <button id="nav-resultados" data-view="resultados" style="display:none;">Resultados</button>
         <button data-view="config">Configuración</button>
@@ -131,6 +132,47 @@
           <button class="chip-filter" data-filter="devuelto">Devueltos</button>
         </div>
         <div class="runner-list" id="runner-list"></div>
+      </div>
+    </section>
+
+    <!-- CRONÓMETRO (captura rápida con barra espaciadora) -->
+    <section class="view" id="view-cronometro">
+      <div class="panel sw-hero" id="sw-hero-card">
+        <div class="sw-eyebrow">
+          <span>CRONÓMETRO DE CARRERA</span>
+          <span class="sw-series-pill mono" id="sw-series-badge">SERIE 01</span>
+        </div>
+        <div class="sw-main-time" id="sw-main-display">00:00:00.000</div>
+        <div class="sw-sub-split">
+          <span class="sw-lap-tag" id="sw-current-lap-label">Marca 01</span>
+          <span class="sw-lap-clock" id="sw-current-lap-time">00:00:00.000</span>
+        </div>
+        <div class="sw-controls">
+          <button type="button" class="btn btn-primary" id="btn-sw-toggle">▶ Iniciar</button>
+          <button type="button" class="btn sw-btn-mark" id="btn-sw-mark">🏁 Marcar tiempo</button>
+          <button type="button" class="btn" id="btn-sw-reset">↺ Reiniciar reloj</button>
+        </div>
+        <div class="sw-shortcuts">
+          <span><kbd>Espacio</kbd> Marcar tiempo</span>
+          <span><kbd>Enter</kbd> Iniciar / Pausar</span>
+          <span><kbd>R</kbd> Siguiente serie (reloj en cero)</span>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="sw-session-header">
+          <div>
+            <h2>Sesión actual</h2>
+            <p class="search-hint" id="sw-session-count" style="margin-top:0;">Guardado automáticamente en este navegador · presiona Espacio para marcar</p>
+          </div>
+          <div class="sw-session-actions">
+            <button type="button" class="btn btn-sm btn-ghost" id="btn-sw-sort">🏆 Ver ranking</button>
+            <button type="button" class="btn btn-sm btn-ghost" id="btn-sw-export-excel">📊 Excel</button>
+            <button type="button" class="btn btn-sm btn-primary" id="btn-sw-export-pdf">📄 PDF</button>
+            <button type="button" class="btn btn-sm btn-red" id="btn-sw-clear">🗑 Limpiar</button>
+          </div>
+        </div>
+        <div class="sw-laps-list" id="sw-laps-list"></div>
       </div>
     </section>
 

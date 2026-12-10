@@ -56,6 +56,18 @@ import {
   saveQuickEntryFromModal,
   deleteQuickEntryFromModal
 } from './ui/modals.js';
+import {
+  renderStopwatchView,
+  toggleStopwatch,
+  markStopwatchLap,
+  resetStopwatchClock,
+  clearStopwatchSession,
+  toggleStopwatchRanking,
+  updateStopwatchLapLabel,
+  deleteStopwatchLap,
+  exportStopwatchExcel,
+  exportStopwatchPdf
+} from './ui/cronometro.js';
 
 function renderActiveView() {
   switch (state.activeView) {
@@ -64,6 +76,9 @@ function renderActiveView() {
       break;
     case 'entrega':
       renderRunnerList();
+      break;
+    case 'cronometro':
+      renderStopwatchView();
       break;
     case 'llegadas':
       renderLiveHeatsPanel();
@@ -307,12 +322,81 @@ document.addEventListener('DOMContentLoaded', () => {
     deleteQuickEntryFromModal({ onAfterUpdate: () => renderAllViews() });
   });
 
-  // Cerrar modales con Escape
+  // Cerrar modales con Escape y atajos de teclado del Cronómetro (Espacio / Enter / R)
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape') {
       closeRunnerModal();
       closeQuickEntryModal();
+      return;
     }
+
+    if (state.activeView !== 'cronometro') return;
+    if (e.repeat) return;
+
+    const modalOpen =
+      document.getElementById('runner-modal')?.classList.contains('open') ||
+      document.getElementById('quick-entry-modal')?.classList.contains('open');
+    if (modalOpen) return;
+
+    const tag = (e.target && e.target.tagName) || '';
+    const isTyping = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable;
+    if (isTyping) {
+      if (e.key === 'Enter' && e.target.classList.contains('sw-lap-input')) {
+        e.preventDefault();
+        e.target.blur();
+      }
+      return;
+    }
+
+    if (e.code === 'Space') {
+      e.preventDefault();
+      if (document.activeElement && document.activeElement.tagName === 'BUTTON') {
+        document.activeElement.blur();
+      }
+      markStopwatchLap();
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      if (document.activeElement && document.activeElement.tagName === 'BUTTON') {
+        document.activeElement.blur();
+      }
+      toggleStopwatch();
+    } else if (e.key === 'r' || e.key === 'R') {
+      e.preventDefault();
+      resetStopwatchClock();
+    }
+  });
+
+  // Botones y delegación de la vista Cronómetro
+  document.getElementById('btn-sw-toggle').addEventListener('click', e => {
+    e.currentTarget.blur();
+    toggleStopwatch();
+  });
+  document.getElementById('btn-sw-mark').addEventListener('click', e => {
+    e.currentTarget.blur();
+    markStopwatchLap();
+  });
+  document.getElementById('btn-sw-reset').addEventListener('click', e => {
+    e.currentTarget.blur();
+    resetStopwatchClock();
+  });
+  document.getElementById('btn-sw-sort').addEventListener('click', e => {
+    e.currentTarget.blur();
+    toggleStopwatchRanking();
+  });
+  document.getElementById('btn-sw-export-excel').addEventListener('click', exportStopwatchExcel);
+  document.getElementById('btn-sw-export-pdf').addEventListener('click', exportStopwatchPdf);
+  document.getElementById('btn-sw-clear').addEventListener('click', clearStopwatchSession);
+
+  const swList = document.getElementById('sw-laps-list');
+  swList.addEventListener('input', e => {
+    const input = e.target.closest('input[data-sw-label-id]');
+    if (!input) return;
+    updateStopwatchLapLabel(input.dataset.swLabelId, input.value);
+  });
+  swList.addEventListener('click', e => {
+    const btn = e.target.closest('button[data-action="sw-delete-lap"]');
+    if (!btn) return;
+    deleteStopwatchLap(btn.dataset.lapId);
   });
 
   // Salida simultánea de todos los heats
