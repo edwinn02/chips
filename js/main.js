@@ -63,7 +63,7 @@ import {
   resetStopwatchClock,
   clearStopwatchSession,
   toggleStopwatchRanking,
-  updateStopwatchLapLabel,
+  updateStopwatchLapBib,
   deleteStopwatchLap,
   exportStopwatchExcel,
   exportStopwatchPdf
@@ -277,10 +277,19 @@ document.addEventListener('DOMContentLoaded', () => {
     updateSoundButtonUI();
   });
 
-  // Conectividad y PWA
+  // Conectividad y PWA (con auto-actualización cuando llega una nueva versión)
   window.addEventListener('online', () => processOfflineQueue());
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-    navigator.serviceWorker.register('./service-worker.js').catch(err => console.warn('PWA:', err));
+    let swReloaded = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (swReloaded) return;
+      swReloaded = true;
+      window.location.reload();
+    });
+    navigator.serviceWorker
+      .register('./service-worker.js')
+      .then(reg => reg.update().catch(() => {}))
+      .catch(err => console.warn('PWA:', err));
   }
 
   // Navegación
@@ -341,7 +350,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const tag = (e.target && e.target.tagName) || '';
     const isTyping = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable;
     if (isTyping) {
-      if (e.key === 'Enter' && e.target.classList.contains('sw-lap-input')) {
+      if (e.key === 'Enter' && e.target.classList.contains('sw-bib-input')) {
         e.preventDefault();
         e.target.blur();
       }
@@ -389,9 +398,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
   const swList = document.getElementById('sw-laps-list');
   swList.addEventListener('input', e => {
-    const input = e.target.closest('input[data-sw-label-id]');
+    const input = e.target.closest('input[data-sw-bib-id]');
     if (!input) return;
-    updateStopwatchLapLabel(input.dataset.swLabelId, input.value);
+    updateStopwatchLapBib(input.dataset.swBibId, input.value);
   });
   swList.addEventListener('click', e => {
     const btn = e.target.closest('button[data-action="sw-delete-lap"]');

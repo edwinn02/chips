@@ -1981,15 +1981,74 @@ main {
   color: #9a3412;
 }
 
-.sw-lap-center {
-  flex: 1;
-  min-width: 140px;
-}
-
-.sw-lap-input-line {
+.sw-lap-bib-wrap {
   display: flex;
   align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.sw-bib-input {
+  width: 92px;
+  background: #ffffff;
+  border: 1.5px solid #cfdbe2;
+  color: #031521;
+  font-size: 15px;
+  font-weight: 700;
+  padding: 8px 10px;
+  border-radius: 10px;
+  text-align: center;
+}
+
+.sw-bib-input::placeholder {
+  color: #94a3ad;
+  font-weight: 500;
+  font-size: 12.5px;
+}
+
+.sw-bib-input:focus {
+  outline: none;
+  border-color: #c42221;
+  box-shadow: 0 0 0 3px rgba(196, 34, 33, .1);
+}
+
+.sw-runner-name-box {
+  display: flex;
+  align-items: baseline;
   gap: 8px;
+  flex-wrap: wrap;
+  min-height: 22px;
+}
+
+.sw-name-found {
+  font-size: 15.5px;
+  font-weight: 700;
+  color: #031521;
+}
+
+.sw-name-details {
+  font-size: 12px;
+  font-weight: 600;
+  color: #087f5d;
+  background: rgba(19, 155, 117, .1);
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+
+.sw-name-empty {
+  font-size: 13.5px;
+  color: #8b989f;
+}
+
+.sw-name-warn {
+  font-size: 13px;
+  font-weight: 600;
+  color: #d87a1b;
+}
+
+.sw-lap-center {
+  flex: 1;
+  min-width: 150px;
 }
 
 .sw-series-tag {
@@ -2001,36 +2060,6 @@ main {
   background: rgba(21, 55, 82, .1);
   color: #153752;
   flex-shrink: 0;
-}
-
-.sw-lap-input {
-  width: 100%;
-  background: transparent;
-  border: 1px solid transparent;
-  color: #031521;
-  font-size: 14.5px;
-  font-weight: 600;
-  font-family: 'Inter', sans-serif;
-  padding: 4px 8px;
-  margin-left: -8px;
-  border-radius: 8px;
-}
-
-.sw-lap-input::placeholder {
-  color: #94a3ad;
-  font-weight: 500;
-}
-
-.sw-lap-input:hover {
-  background: rgba(255, 255, 255, .7);
-  border-color: #dce5ea;
-}
-
-.sw-lap-input:focus {
-  outline: none;
-  background: #ffffff;
-  border-color: #c42221;
-  box-shadow: 0 0 0 3px rgba(196, 34, 33, .08);
 }
 
 .sw-lap-meta {

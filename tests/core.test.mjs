@@ -23,7 +23,7 @@ import {
   computeResults
 } from '../js/timing.js';
 import { buildHeaderMap, validateImportRows } from '../js/importer.js';
-import { formatStopwatchMs } from '../js/ui/cronometro.js';
+import { formatStopwatchMs, findRunnerByBib } from '../js/ui/cronometro.js';
 
 test('escapeHtml protege contra XSS y comillas en nombres', () => {
   assert.equal(escapeHtml("O'Connor"), 'O&#39;Connor');
@@ -134,10 +134,19 @@ test('computeResults calcula Top 3 Absoluto por separado en cada prueba/heat', (
   assert.equal(normalizeGender('Femenino'), 'F');
 });
 
-test('formatStopwatchMs formatea milisegundos con precisión exacta', () => {
+test('formatStopwatchMs y findRunnerByBib resuelven dorsales exactos y con ceros a la izquierda', () => {
   assert.equal(formatStopwatchMs(0), '00:00:00.000');
   assert.equal(formatStopwatchMs(9428), '00:00:09.428');
   assert.equal(formatStopwatchMs(3723005), '01:02:03.005');
+
+  const sample = [
+    { bib: '015', name: 'Carlos', surname: 'Pérez' },
+    { bib: '7', name: 'María', surname: 'López' }
+  ];
+  assert.equal(findRunnerByBib('015', sample)?.name, 'Carlos');
+  assert.equal(findRunnerByBib('15', sample)?.name, 'Carlos');
+  assert.equal(findRunnerByBib('007', sample)?.name, 'María');
+  assert.equal(findRunnerByBib('999', sample), null);
 });
 
 test('validateImportRows detecta alias en español y duplicados de dorsal/EPC', () => {

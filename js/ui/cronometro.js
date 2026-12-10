@@ -5,6 +5,26 @@ import { playFeedback } from './sound.js';
 
 const STOPWATCH_STORAGE_KEY = 'chip_stopwatch_session_v1';
 
+function defaultSession() {
+  return {
+    running: false,
+    startedAtEpoch: null,
+    accumulatedMs: 0,
+    lastMarkElapsedMs: 0,
+    series: 1,
+    sortByRanking: false,
+    laps: []
+  };
+}
+
+function migrateLap(raw) {
+  const lap = { ...raw };
+  if (lap.bib === undefined) {
+    lap.bib = lap.label ? String(lap.label).trim() : '';
+  }
+  return lap;
+}
+
 function loadSession() {
   if (typeof localStorage === 'undefined') {
     return defaultSession();
@@ -20,23 +40,11 @@ function loadSession() {
       lastMarkElapsedMs: Number(parsed.lastMarkElapsedMs || 0),
       series: Number(parsed.series || 1),
       sortByRanking: !!parsed.sortByRanking,
-      laps: Array.isArray(parsed.laps) ? parsed.laps : []
+      laps: Array.isArray(parsed.laps) ? parsed.laps.map(migrateLap) : []
     };
   } catch (_) {
     return defaultSession();
   }
-}
-
-function defaultSession() {
-  return {
-    running: false,
-    startedAtEpoch: null,
-    accumulatedMs: 0,
-    lastMarkElapsedMs: 0,
-    series: 1,
-    sortByRanking: false,
-    laps: []
-  };
 }
 
 let sw = loadSession();
@@ -70,16 +78,29 @@ export function getStopwatchElapsedMs(nowEpoch = Date.now()) {
   return sw.accumulatedMs;
 }
 
-function findMatchingRunner(label) {
-  const clean = String(label || '').trim();
+export function findRunnerByBib(rawBib, runnersList = state.runners) {
+  const clean = String(rawBib || '').trim();
   if (!clean) return null;
-  // Coincidencia exacta por dorsal o primer token numérico (ej: "14" o "14 - Juan")
-  const exact = state.runners.find(r => r.bib === clean);
+
+  const exact = runnersList.find(r => String(r.bib || '').trim() === clean);
   if (exact) return exact;
-  const firstToken = clean.split(/[\s\-·,]+/)[0];
-  if (firstToken) {
-    return state.runners.find(r => r.bib === firstToken) || null;
+
+  // Coincidencia numérica ignorando ceros a la izquierda (ej: "15" ↔ "015")
+  if (/^\d+$/.test(clean)) {
+    const asNum = String(parseInt(clean, 10));
+    const numMatch = runnersList.find(r => {
+      const rb = String(r.bib || '').trim();
+      return /^\d+$/.test(rb) && String(parseInt(rb, 10)) === asNum;
+    });
+    if (numMatch) return numMatch;
   }
+
+  // Si escribió "15 - algo", probar el primer token
+  const firstToken = clean.split(/[\s\-·,]+/)[0];
+  if (firstToken && firstToken !== clean) {
+    return findRunnerByBib(firstToken, runnersList);
+  }
+
   return null;
 }
 
@@ -99,6 +120,27 @@ function formatCaptureMeta(iso) {
     year: 'numeric'
   });
   return `${time} · ${date}`;
+}
+
+function buildRunnerDisplayHtml(bibValue, matched) {
+  const clean = String(bibValue || '').trim();
+  if (!clean) {
+    return `<span class="sw-name-empty">Escribe el dorsal para mostrar el participante</span>`;
+  }
+  if (matched) {
+    const name = fullName(matched) || '(Sin nombre en base)';
+    const details = [matched.item, matched.age_group, matched.gender, matched.team]
+      .filter(Boolean)
+      .join(' · ');
+    return `
+      <span class="sw-name-found">${escapeHtml(name)}</span>
+      ${details ? `<span class="sw-name-details">${escapeHtml(details)}</span>` : ''}
+    `;
+  }
+  if (!state.runners.length) {
+    return `<span class="sw-name-warn">Dorsal #${escapeHtml(clean)} · base de datos aún no cargada</span>`;
+  }
+  return `<span class="sw-name-warn">Dorsal #${escapeHtml(clean)} no encontrado en la base</span>`;
 }
 
 function updateDisplayNodes() {
@@ -173,7 +215,6 @@ export function toggleStopwatch() {
 }
 
 export function markStopwatchLap() {
-  // Si el cronómetro está en 0 y detenido, al presionar Espacio o Marcar inicia al instante
   if (!sw.running && sw.accumulatedMs === 0) {
     toggleStopwatch();
     showToast('▶ Cronómetro iniciado · presiona Espacio en cada llegada');
@@ -194,14 +235,13 @@ export function markStopwatchLap() {
     totalMs,
     splitMs,
     capturedAtIso: new Date(nowEpoch).toISOString(),
-    label: ''
+    bib: ''
   };
 
   sw.laps.unshift(lap);
   saveSession();
   playFeedback('capture');
 
-  // Pulso visual instantáneo en el marcador
   const card = document.getElementById('sw-hero-card');
   if (card) {
     card.classList.remove('sw-flash');
@@ -252,22 +292,16 @@ export function toggleStopwatchRanking() {
   renderStopwatchLaps();
 }
 
-export function updateStopwatchLapLabel(lapId, newLabel) {
+export function updateStopwatchLapBib(lapId, newBib) {
   const lap = sw.laps.find(l => l.id === lapId);
   if (!lap) return;
-  lap.label = newLabel;
+  lap.bib = newBib;
   saveSession();
 
-  const matchEl = document.querySelector(`[data-sw-match="${CSS.escape(lapId)}"]`);
-  if (matchEl) {
-    const matched = findMatchingRunner(newLabel);
-    if (matched) {
-      matchEl.textContent = `✓ #${matched.bib} · ${fullName(matched) || 'Sin nombre'}${matched.age_group ? ' · ' + matched.age_group : ''}`;
-      matchEl.style.display = 'inline-block';
-    } else {
-      matchEl.textContent = '';
-      matchEl.style.display = 'none';
-    }
+  const nameBox = document.querySelector(`[data-sw-name-box="${CSS.escape(lapId)}"]`);
+  if (nameBox) {
+    const matched = findRunnerByBib(newBib);
+    nameBox.innerHTML = buildRunnerDisplayHtml(newBib, matched);
   }
 }
 
@@ -283,10 +317,16 @@ export function renderStopwatchLaps() {
   const countEl = document.getElementById('sw-session-count');
   if (!list) return;
 
+  // No reconstruir el DOM si el usuario está escribiendo un dorsal dentro de la lista
+  if (document.activeElement && list.contains(document.activeElement)) {
+    return;
+  }
+
   if (countEl) {
+    const dbInfo = state.runners.length ? `${state.runners.length} corredores en base` : 'sin base cargada';
     countEl.textContent = sw.laps.length
-      ? `${sw.laps.length} marca${sw.laps.length === 1 ? '' : 's'} · guardado en este navegador`
-      : 'Guardado automáticamente en este navegador · presiona Espacio para marcar';
+      ? `${sw.laps.length} marca${sw.laps.length === 1 ? '' : 's'} · ${dbInfo} · guardado en este navegador`
+      : `Guardado automáticamente · ${dbInfo} · presiona Espacio para marcar`;
   }
 
   if (!sw.laps.length) {
@@ -309,10 +349,8 @@ export function renderStopwatchLaps() {
       const badgeNum = sw.sortByRanking
         ? `${idx + 1}°`
         : String(lap.num).padStart(2, '0');
-      const matched = findMatchingRunner(lap.label);
-      const matchedText = matched
-        ? `✓ #${matched.bib} · ${fullName(matched) || 'Sin nombre'}${matched.age_group ? ' · ' + matched.age_group : ''}`
-        : '';
+      const bibVal = lap.bib || '';
+      const matched = findRunnerByBib(bibVal);
       const safeId = escapeHtml(lap.id);
       const seriesTag = multipleSeries
         ? `<span class="sw-series-tag">S${String(lap.series).padStart(2, '0')}</span>`
@@ -321,21 +359,24 @@ export function renderStopwatchLaps() {
       return `
         <div class="sw-lap-row">
           <div class="sw-lap-num ${sw.sortByRanking && idx < 3 ? 'sw-medal-' + (idx + 1) : ''}">${badgeNum}</div>
+          <div class="sw-lap-bib-wrap">
+            ${seriesTag}
+            <input
+              type="text"
+              inputmode="numeric"
+              class="sw-bib-input mono"
+              data-sw-bib-id="${safeId}"
+              value="${escapeHtml(bibVal)}"
+              placeholder="# Dorsal"
+              autocomplete="off"
+            >
+          </div>
           <div class="sw-lap-center">
-            <div class="sw-lap-input-line">
-              ${seriesTag}
-              <input
-                type="text"
-                class="sw-lap-input"
-                data-sw-label-id="${safeId}"
-                value="${escapeHtml(lap.label || '')}"
-                placeholder="Añadir dorsal o nombre…"
-                autocomplete="off"
-              >
+            <div class="sw-runner-name-box" data-sw-name-box="${safeId}">
+              ${buildRunnerDisplayHtml(bibVal, matched)}
             </div>
             <div class="sw-lap-meta">
               <span>${escapeHtml(formatCaptureMeta(lap.capturedAtIso))}</span>
-              <span class="sw-runner-match" data-sw-match="${safeId}" style="display:${matched ? 'inline-block' : 'none'};">${escapeHtml(matchedText)}</span>
             </div>
           </div>
           <div class="sw-lap-times">
@@ -363,13 +404,16 @@ export function exportStopwatchExcel() {
   const byRanking = [...sw.laps].sort((a, b) => a.totalMs - b.totalMs);
 
   const mapRow = (lap, idx, isRanking) => {
-    const matched = findMatchingRunner(lap.label);
+    const matched = findRunnerByBib(lap.bib);
     return {
       [isRanking ? 'Posición' : '#']: idx + 1,
       'Serie': `Serie ${String(lap.series).padStart(2, '0')}`,
-      'Dorsal / Descripción': lap.label || '',
-      'Corredor (Base)': matched ? fullName(matched) : '',
-      'Categoría': matched ? matched.age_group || '' : '',
+      'Dorsal': matched ? matched.bib : (lap.bib || ''),
+      'Nombre': matched ? fullName(matched) : '',
+      'Heat / Prueba': matched ? (matched.item || '') : '',
+      'Categoría': matched ? (matched.age_group || '') : '',
+      'Género': matched ? (matched.gender || '') : '',
+      'Equipo': matched ? (matched.team || '') : '',
       'Tiempo Total': formatStopwatchMs(lap.totalMs),
       'Parcial (+dif)': formatStopwatchMs(lap.splitMs),
       'Hora de captura': formatCaptureMeta(lap.capturedAtIso)
@@ -434,8 +478,8 @@ export function exportStopwatchPdf() {
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(10);
   doc.text('Pos.', marginX, y);
-  doc.text('Serie', marginX + 38, y);
-  doc.text('Dorsal / Participante', marginX + 90, y);
+  doc.text('Dorsal', marginX + 34, y);
+  doc.text('Participante', marginX + 86, y);
   doc.text('Tiempo', pageWidth - marginX, y, { align: 'right' });
   y += 6;
   doc.setDrawColor(190);
@@ -451,16 +495,17 @@ export function exportStopwatchPdf() {
       doc.addPage();
       y = 52;
     }
-    const matched = findMatchingRunner(lap.label);
-    const desc = matched
-      ? `#${matched.bib} · ${fullName(matched)}`
-      : (lap.label || `Marca ${String(lap.num).padStart(2, '0')}`);
+    const matched = findRunnerByBib(lap.bib);
+    const bibCol = matched ? `#${matched.bib}` : (lap.bib ? `#${lap.bib}` : '—');
+    const nameCol = matched
+      ? `${fullName(matched) || '(Sin nombre)'}${matched.age_group ? ' · ' + matched.age_group : ''}`
+      : (lap.bib ? '(No encontrado en base)' : `Marca ${String(lap.num).padStart(2, '0')}`);
 
     doc.setFont('helvetica', 'bold');
     doc.text(`${idx + 1}°`, marginX, y);
     doc.setFont('helvetica', 'normal');
-    doc.text(`S${String(lap.series).padStart(2, '0')}`, marginX + 38, y);
-    doc.text(desc.slice(0, 52), marginX + 90, y);
+    doc.text(bibCol, marginX + 34, y);
+    doc.text(nameCol.slice(0, 52), marginX + 86, y);
     doc.setFont('helvetica', 'bold');
     doc.text(formatStopwatchMs(lap.totalMs), pageWidth - marginX, y, { align: 'right' });
     doc.setFont('helvetica', 'normal');
