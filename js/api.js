@@ -1,8 +1,9 @@
-import { POLL_INTERVAL_MS } from './config.js';
+import { POLL_INTERVAL_MS, DEFAULT_RACE_ID } from './config.js';
 import {
   state,
   normalizeRunner,
   persistRunnersAndConfig,
+  persistRaces,
   persistOfflineQueue,
   persistLastSync,
   persistDataRev
@@ -43,10 +44,11 @@ function updateServerClock(serverTime, requestStarted) {
   updateClockStatus();
 }
 
-export async function gasGet(forceFull = false) {
+export async function gasGet(forceFull = false, raceId = state.activeRaceId) {
   const sep = state.gasUrl.includes('?') ? '&' : '?';
+  const raceParam = `raceId=${encodeURIComponent(raceId || DEFAULT_RACE_ID)}&`;
   const revParam = (!forceFull && state.dataRev) ? `rev=${encodeURIComponent(state.dataRev)}&` : '';
-  const bustUrl = `${state.gasUrl}${sep}${revParam}_ts=${Date.now()}`;
+  const bustUrl = `${state.gasUrl}${sep}${raceParam}${revParam}_ts=${Date.now()}`;
   const requestStarted = Date.now();
   const res = await fetch(bustUrl, { method: 'GET', cache: 'no-store' });
   const data = await res.json();
@@ -61,6 +63,7 @@ export async function gasPost(payload) {
   try {
     const body = {
       ...payload,
+      raceId: payload.raceId || state.activeRaceId || DEFAULT_RACE_ID,
       operationId: payload.operationId || newId(),
       deviceId: state.deviceId,
       clientTime: payload.clientTime || officialTimestamp(state.serverClockOffsetMs)
@@ -78,7 +81,13 @@ export async function gasPost(payload) {
       error.serverRejected = true;
       throw error;
     }
-    if (data.rev) persistDataRev(data.rev);
+    if (data.rev && (!data.raceId || data.raceId === state.activeRaceId)) {
+      persistDataRev(data.rev);
+    }
+    if (Array.isArray(data.races) && data.races.length) {
+      state.races = data.races;
+      persistRaces();
+    }
     return data;
   } finally {
     state.isPosting = false;
@@ -88,6 +97,7 @@ export async function gasPost(payload) {
 export function makeOperation(action, payload, description, operationId) {
   return {
     operationId: operationId || newId(),
+    raceId: state.activeRaceId || DEFAULT_RACE_ID,
     action,
     payload,
     description,
@@ -158,11 +168,20 @@ export async function syncFromSheet(showLoadingState = false, forceFull = false)
     return;
   }
   if (state.isSyncing) return;
+  const requestedRaceId = state.activeRaceId || DEFAULT_RACE_ID;
   state.isSyncing = true;
   if (showLoadingState) setSyncStatus('syncing', 'Sincronizando…');
 
   try {
-    const data = await gasGet(showLoadingState || forceFull);
+    const data = await gasGet(showLoadingState || forceFull, requestedRaceId);
+
+    // Si el usuario cambió de carrera mientras la petición estaba en vuelo, descartar esta respuesta
+    if (requestedRaceId !== state.activeRaceId) return;
+
+    if (Array.isArray(data.races) && data.races.length) {
+      state.races = data.races;
+      persistRaces();
+    }
 
     if (data.unchanged) {
       const nowIso = new Date().toISOString();
@@ -247,6 +266,7 @@ async function processOfflineSequentially() {
       const payload = entry.payload || { bib: entry.bib, time: entry.time };
       const result = await gasPost({
         action: entry.action || 'quickArrival',
+        raceId: entry.raceId || DEFAULT_RACE_ID,
         ...payload,
         operationId: entry.operationId
       });
@@ -281,6 +301,7 @@ export async function processOfflineQueue() {
     if (state.offlineQueue.length > 1) {
       const batchOps = state.offlineQueue.map(entry => ({
         action: entry.action || 'quickArrival',
+        raceId: entry.raceId || DEFAULT_RACE_ID,
         ...(entry.payload || { bib: entry.bib, time: entry.time }),
         operationId: entry.operationId,
         clientTime: entry.createdAt

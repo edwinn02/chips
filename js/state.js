@@ -8,7 +8,10 @@ import {
   OFFLINE_QUEUE_KEY,
   LOGO_KEY,
   DATA_REV_KEY,
-  SOUND_ENABLED_KEY
+  SOUND_ENABLED_KEY,
+  ACTIVE_RACE_ID_KEY,
+  RACES_LIST_KEY,
+  DEFAULT_RACE_ID
 } from './config.js';
 import { newId } from './utils.js';
 import { sanitizeTime } from './timing.js';
@@ -66,19 +69,40 @@ function safeStorageSet(key, value) {
   }
 }
 
+export function runnersCacheKeyFor(raceId) {
+  const id = raceId || DEFAULT_RACE_ID;
+  return id === DEFAULT_RACE_ID ? RUNNERS_CACHE_KEY : `${RUNNERS_CACHE_KEY}_${id}`;
+}
+
+export function configCacheKeyFor(raceId) {
+  const id = raceId || DEFAULT_RACE_ID;
+  return id === DEFAULT_RACE_ID ? CONFIG_CACHE_KEY : `${CONFIG_CACHE_KEY}_${id}`;
+}
+
+export function revCacheKeyFor(raceId) {
+  const id = raceId || DEFAULT_RACE_ID;
+  return id === DEFAULT_RACE_ID ? DATA_REV_KEY : `${DATA_REV_KEY}_${id}`;
+}
+
 let storedDeviceId = safeStorageGet(DEVICE_ID_KEY);
 if (!storedDeviceId) {
   storedDeviceId = 'device-' + newId();
   safeStorageSet(DEVICE_ID_KEY, storedDeviceId);
 }
 
-const cachedConfig = safeJsonParse(safeStorageGet(CONFIG_CACHE_KEY), {});
+const initialRaceId = safeStorageGet(ACTIVE_RACE_ID_KEY) || DEFAULT_RACE_ID;
+const storedRaces = safeJsonParse(safeStorageGet(RACES_LIST_KEY), null);
+const defaultRaces = [{ id: DEFAULT_RACE_ID, name: 'Carrera principal', date: '' }];
+const initialRaces = Array.isArray(storedRaces) && storedRaces.length ? storedRaces : defaultRaces;
+const cachedConfig = safeJsonParse(safeStorageGet(configCacheKeyFor(initialRaceId)), {});
 
 export const state = {
-  runners: safeJsonParse(safeStorageGet(RUNNERS_CACHE_KEY), []).map(normalizeRunner),
+  activeRaceId: initialRaceId,
+  races: initialRaces,
+  runners: safeJsonParse(safeStorageGet(runnersCacheKeyFor(initialRaceId)), []).map(normalizeRunner),
   gasUrl: safeStorageGet(GAS_URL_KEY) || '',
   lastSync: safeStorageGet(LAST_SYNC_KEY) || null,
-  dataRev: safeStorageGet(DATA_REV_KEY) || '',
+  dataRev: safeStorageGet(revCacheKeyFor(initialRaceId)) || '',
   isTimingEnabled: safeStorageGet(TIMING_MODULE_KEY) === 'true',
   soundEnabled: safeStorageGet(SOUND_ENABLED_KEY) !== 'false',
   offlineQueue: safeJsonParse(safeStorageGet(OFFLINE_QUEUE_KEY), []),
@@ -107,8 +131,47 @@ export const state = {
 };
 
 export function persistRunnersAndConfig() {
-  safeStorageSet(RUNNERS_CACHE_KEY, JSON.stringify(state.runners));
-  safeStorageSet(CONFIG_CACHE_KEY, JSON.stringify(state.raceConfig));
+  safeStorageSet(runnersCacheKeyFor(state.activeRaceId), JSON.stringify(state.runners));
+  safeStorageSet(configCacheKeyFor(state.activeRaceId), JSON.stringify(state.raceConfig));
+}
+
+export function persistRaces() {
+  safeStorageSet(RACES_LIST_KEY, JSON.stringify(state.races));
+}
+
+export function persistActiveRaceId(raceId) {
+  state.activeRaceId = raceId || DEFAULT_RACE_ID;
+  safeStorageSet(ACTIVE_RACE_ID_KEY, state.activeRaceId);
+}
+
+export function switchActiveRaceState(newRaceId) {
+  const targetId = newRaceId || DEFAULT_RACE_ID;
+  persistRunnersAndConfig();
+  persistActiveRaceId(targetId);
+
+  const raceMeta = state.races.find(r => r.id === targetId);
+  const nextRunners = safeJsonParse(safeStorageGet(runnersCacheKeyFor(targetId)), []).map(normalizeRunner);
+  const nextCfg = safeJsonParse(safeStorageGet(configCacheKeyFor(targetId)), {});
+
+  state.runners = nextRunners;
+  state.raceConfig = {
+    raceName: nextCfg.raceName || (raceMeta ? raceMeta.name : ''),
+    raceDate: nextCfg.raceDate || (raceMeta ? raceMeta.date : ''),
+    heatStartTimes: nextCfg.heatStartTimes || {},
+    eventStats: nextCfg.eventStats || null
+  };
+  state.dataRev = safeStorageGet(revCacheKeyFor(targetId)) || '';
+  state.arrivalLog = [];
+  state.pendingLocalEdits = {};
+  state.arrivalEditOpen = {};
+}
+
+export function removeRaceLocalCache(raceId) {
+  if (!raceId || raceId === DEFAULT_RACE_ID) return;
+  safeStorageRemove(runnersCacheKeyFor(raceId));
+  safeStorageRemove(configCacheKeyFor(raceId));
+  safeStorageRemove(revCacheKeyFor(raceId));
+  safeStorageRemove(`chip_stopwatch_session_v1_${raceId}`);
 }
 
 export function persistOfflineQueue() {
@@ -124,8 +187,9 @@ export function persistLastSync(iso) {
 
 export function persistDataRev(rev) {
   state.dataRev = rev || '';
-  if (state.dataRev) safeStorageSet(DATA_REV_KEY, state.dataRev);
-  else safeStorageRemove(DATA_REV_KEY);
+  const key = revCacheKeyFor(state.activeRaceId);
+  if (state.dataRev) safeStorageSet(key, state.dataRev);
+  else safeStorageRemove(key);
 }
 
 export function persistGasUrl(url) {
@@ -153,6 +217,7 @@ export function persistLogo(base64) {
 export function countQueuedVersionBumps(bib) {
   return state.offlineQueue.filter(
     op =>
+      (op.raceId || DEFAULT_RACE_ID) === state.activeRaceId &&
       (op.action === 'updateStatus' || op.action === 'updateArrival' || op.action === 'quickArrival') &&
       op.payload &&
       String(op.payload.bib) === String(bib)

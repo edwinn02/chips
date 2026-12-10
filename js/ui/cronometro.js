@@ -1,3 +1,4 @@
+import { DEFAULT_RACE_ID } from '../config.js';
 import { state, persistRunnersAndConfig } from '../state.js';
 import { escapeHtml, fullName, newId } from '../utils.js';
 import { panamaParts } from '../timing.js';
@@ -5,7 +6,12 @@ import { submitOperation } from '../api.js';
 import { showToast } from './toast.js';
 import { playFeedback } from './sound.js';
 
-const STOPWATCH_STORAGE_KEY = 'chip_stopwatch_session_v1';
+const STOPWATCH_STORAGE_BASE = 'chip_stopwatch_session_v1';
+
+function stopwatchKeyForRace(raceId) {
+  const id = raceId || DEFAULT_RACE_ID;
+  return id === DEFAULT_RACE_ID ? STOPWATCH_STORAGE_BASE : `${STOPWATCH_STORAGE_BASE}_${id}`;
+}
 
 function defaultSession() {
   return {
@@ -28,12 +34,12 @@ function migrateLap(raw) {
   return lap;
 }
 
-function loadSession() {
+function loadSession(raceId = state.activeRaceId) {
   if (typeof localStorage === 'undefined') {
     return defaultSession();
   }
   try {
-    const raw = localStorage.getItem(STOPWATCH_STORAGE_KEY);
+    const raw = localStorage.getItem(stopwatchKeyForRace(raceId));
     if (!raw) return defaultSession();
     const parsed = JSON.parse(raw);
     return {
@@ -50,7 +56,8 @@ function loadSession() {
   }
 }
 
-let sw = loadSession();
+let loadedRaceId = state.activeRaceId;
+let sw = loadSession(loadedRaceId);
 let rafId = null;
 let wakeLockSentinel = null;
 let lastDeleted = null;
@@ -59,8 +66,19 @@ let undoTimer = null;
 function saveSession() {
   if (typeof localStorage === 'undefined') return;
   try {
-    localStorage.setItem(STOPWATCH_STORAGE_KEY, JSON.stringify(sw));
+    localStorage.setItem(stopwatchKeyForRace(loadedRaceId), JSON.stringify(sw));
   } catch (_) {}
+}
+
+export function reloadStopwatchForActiveRace() {
+  saveSession();
+  stopRafLoop();
+  releaseWakeLock();
+  lastDeleted = null;
+  clearTimeout(undoTimer);
+  loadedRaceId = state.activeRaceId;
+  sw = loadSession(loadedRaceId);
+  renderStopwatchView();
 }
 
 async function acquireWakeLock() {

@@ -1,5 +1,5 @@
 /**
- * Backend de Control de Carrera (v4 · Cronometraje con centésimas, salidas y alta rápida).
+ * Backend de Control de Carrera (v5 · Multi-carrera en un solo Google Sheet).
  * 1. Cree un Google Sheet vacío y abra Extensiones > Apps Script.
  * 2. Pegue este archivo, guarde y ejecute setup() una vez.
  * 3. Implemente como Aplicación web: ejecutar como usted y acceso para quienes operarán la carrera.
@@ -7,14 +7,18 @@
  * 4. Pegue la URL /exec en Configuración del sistema.
  */
 const TZ = 'America/Panama';
+const RACES_SHEET = 'Carreras';
+const DEFAULT_RACE_ID = 'default';
 const RUNNERS_SHEET = 'Corredores';
 const CONFIG_SHEET = 'Configuracion';
 const LOG_SHEET = 'LlegadasLog';
 const OPS_SHEET = 'Operaciones';
-const REV_PROP_KEY = 'DATA_REV_V4';
+const REV_PREFIX = 'DATA_REV_V5_';
+const INDEX_REV_KEY = 'DATA_REV_V5_INDEX';
 const MAX_OPS_ROWS = 2500;
 const KEEP_OPS_ROWS = 1500;
 
+const RACES_HEADERS = ['id', 'name', 'date', 'created_at', 'runners_sheet', 'config_sheet', 'log_sheet'];
 const RUNNER_HEADERS = [
   'bib', 'item', 'name', 'surname', 'gender', 'epc', 'country', 'city', 'id_card', 'birthday', 'age',
   'age_group', 'age_group_2', 'phone', 'email', 'team', 'team_index', 'type', 'area', 'status',
@@ -39,31 +43,40 @@ function setup() {
   ensureSheet_(ss, OPS_SHEET, OPS_HEADERS, true);
   applyTextColumnFormats_(runnersSheet, RUNNER_HEADERS, TEXT_RUNNER_COLUMNS);
   applyTextColumnFormats_(logSheet, LOG_HEADERS, ['id', 'bib', 'time', 'recorded_at', 'operation_id']);
+  ensureRacesIndex_(ss);
   ss.setSpreadsheetTimeZone(TZ);
-  if (!getRev_()) bumpRev_();
+  if (!getRev_(DEFAULT_RACE_ID)) bumpRev_(DEFAULT_RACE_ID);
+  if (!getIndexRev_()) bumpIndexRev_();
 }
 
 function doGet(e) {
   try {
-    const currentRev = getRev_() || bumpRev_();
+    const raceId = (e && e.parameter && e.parameter.raceId) ? String(e.parameter.raceId).trim() : DEFAULT_RACE_ID;
+    const currentRev = getCombinedRev_(raceId);
     const clientRev = e && e.parameter && e.parameter.rev ? String(e.parameter.rev) : '';
     if (clientRev && clientRev === currentRev) {
       return json_({
         ok: true,
         unchanged: true,
+        raceId: raceId,
         rev: currentRev,
         serverTime: panamaIso_(new Date())
       });
     }
 
     const ss = SpreadsheetApp.getActive();
+    const races = listRaces_(ss);
+    const ctx = resolveRaceCtx_(ss, raceId, races);
+    const combinedRev = getCombinedRev_(ctx.id);
     return json_({
       ok: true,
-      rev: currentRev,
+      raceId: ctx.id,
+      rev: combinedRev,
       serverTime: panamaIso_(new Date()),
-      runners: readObjects_(ss, RUNNERS_SHEET),
-      config: getConfig_(ss),
-      arrivalLog: readRecentLog_(ss, 80)
+      races: races.map(publicRace_),
+      runners: readObjects_(ss, ctx.runnersSheet),
+      config: getConfig_(ss, ctx),
+      arrivalLog: readRecentLog_(ss, ctx.logSheet, 80)
     });
   } catch (error) {
     return json_({ ok: false, error: error.message });
@@ -79,29 +92,54 @@ function doPost(e) {
     if (!data.action) throw new Error('Acción requerida');
 
     if (data.action === 'batchOperations') {
-      const batchResult = processBatch_(ss, data.operations || [], data.deviceId || '');
-      const rev = batchResult.mutated ? bumpRev_() : getRev_();
+      const batchResult = processBatch_(ss, data.operations || [], data.deviceId || '', data.raceId || DEFAULT_RACE_ID);
+      const targetRace = data.raceId || DEFAULT_RACE_ID;
       return json_({
         ok: true,
-        rev: rev,
+        raceId: targetRace,
+        rev: getCombinedRev_(targetRace),
         serverTime: panamaIso_(new Date()),
         results: batchResult.results
       });
     }
 
     if (data.operationId && operationExists_(ss, data.operationId)) {
+      const targetRace = data.raceId || DEFAULT_RACE_ID;
       return json_({
         ok: true,
         duplicate: true,
-        rev: getRev_(),
+        raceId: targetRace,
+        rev: getCombinedRev_(targetRace),
         serverTime: panamaIso_(new Date())
       });
     }
 
-    const result = route_(ss, data);
+    // Acciones globales sobre el índice de carreras
+    if (data.action === 'createRace' || data.action === 'renameRace' || data.action === 'deleteRace' || data.action === 'listRaces') {
+      const raceRes = routeGlobal_(ss, data);
+      if (data.operationId) recordOperation_(ss, data);
+      if (data.action !== 'listRaces') bumpIndexRev_();
+      const activeId = (raceRes && raceRes.race && raceRes.race.id) || data.raceId || DEFAULT_RACE_ID;
+      return json_(Object.assign({
+        ok: true,
+        raceId: activeId,
+        rev: getCombinedRev_(activeId),
+        serverTime: panamaIso_(new Date())
+      }, raceRes || {}));
+    }
+
+    const ctx = resolveRaceCtx_(ss, data.raceId || DEFAULT_RACE_ID);
+    const result = route_(ss, ctx, data);
     if (data.operationId) recordOperation_(ss, data);
-    const rev = (result && result.conflict) ? getRev_() : bumpRev_();
-    return json_(Object.assign({ ok: true, rev: rev, serverTime: panamaIso_(new Date()) }, result || {}));
+    if (!result || !result.conflict) {
+      bumpRev_(ctx.id);
+    }
+    return json_(Object.assign({
+      ok: true,
+      raceId: ctx.id,
+      rev: getCombinedRev_(ctx.id),
+      serverTime: panamaIso_(new Date())
+    }, result || {}));
   } catch (error) {
     return json_({ ok: false, error: error.message, serverTime: panamaIso_(new Date()) });
   } finally {
@@ -109,9 +147,9 @@ function doPost(e) {
   }
 }
 
-function processBatch_(ss, operations, defaultDeviceId) {
+function processBatch_(ss, operations, defaultDeviceId, defaultRaceId) {
   const results = [];
-  let mutated = false;
+  const mutatedRaces = {};
   for (let i = 0; i < operations.length; i++) {
     const op = operations[i] || {};
     const opId = op.operationId || '';
@@ -121,42 +159,240 @@ function processBatch_(ss, operations, defaultDeviceId) {
         results.push({ operationId: opId, ok: true, duplicate: true });
         continue;
       }
-      const payload = Object.assign({ deviceId: defaultDeviceId }, op);
-      const res = route_(ss, payload);
+      const payload = Object.assign({ deviceId: defaultDeviceId, raceId: defaultRaceId }, op);
+      const ctx = resolveRaceCtx_(ss, payload.raceId || defaultRaceId);
+      const res = route_(ss, ctx, payload);
       if (opId) recordOperation_(ss, payload);
-      if (!res || !res.conflict) mutated = true;
+      if (!res || !res.conflict) mutatedRaces[ctx.id] = true;
       results.push({ operationId: opId, ok: true, result: res || {} });
     } catch (err) {
       results.push({ operationId: opId, ok: false, error: err.message });
     }
   }
-  return { results: results, mutated: mutated };
+  Object.keys(mutatedRaces).forEach(function (rid) { bumpRev_(rid); });
+  return { results: results };
 }
 
-function route_(ss, data) {
+function routeGlobal_(ss, data) {
   switch (data.action) {
-    case 'mergeRunners': return mergeRunners_(ss, data.runners || [], data.deviceId);
-    case 'replaceAll': return mergeRunners_(ss, data.runners || [], data.deviceId);
-    case 'upsertRunner': return upsertRunner_(ss, data);
-    case 'updateStatus': return updateRunner_(ss, data, ['status', 'delivered_at', 'returned_at']);
-    case 'updateArrival': return updateRunner_(ss, data, ['arrival_time', 'arrival_timestamp', 'net_time']);
-    case 'syncStopwatchResults': return syncStopwatchResults_(ss, data);
-    case 'quickArrival': return quickArrival_(ss, data);
-    case 'correctQuickArrival': return correctQuickArrival_(ss, data);
-    case 'deleteQuickArrival': return deleteQuickArrival_(ss, data);
-    case 'setConfig': return setConfig_(ss, data);
-    case 'resetEventStats': return resetEventStats_(ss);
-    case 'reset': return reset_(ss);
+    case 'listRaces':
+      return { races: listRaces_(ss).map(publicRace_) };
+    case 'createRace':
+      return createRace_(ss, data);
+    case 'renameRace':
+      return renameRace_(ss, data);
+    case 'deleteRace':
+      return deleteRace_(ss, data);
+    default:
+      throw new Error('Acción global no reconocida: ' + data.action);
+  }
+}
+
+function route_(ss, ctx, data) {
+  switch (data.action) {
+    case 'mergeRunners': return mergeRunners_(ss, ctx, data.runners || [], data.deviceId);
+    case 'replaceAll': return mergeRunners_(ss, ctx, data.runners || [], data.deviceId);
+    case 'upsertRunner': return upsertRunner_(ss, ctx, data);
+    case 'updateStatus': return updateRunner_(ss, ctx, data, ['status', 'delivered_at', 'returned_at']);
+    case 'updateArrival': return updateRunner_(ss, ctx, data, ['arrival_time', 'arrival_timestamp', 'net_time']);
+    case 'syncStopwatchResults': return syncStopwatchResults_(ss, ctx, data);
+    case 'quickArrival': return quickArrival_(ss, ctx, data);
+    case 'correctQuickArrival': return correctQuickArrival_(ss, ctx, data);
+    case 'deleteQuickArrival': return deleteQuickArrival_(ss, ctx, data);
+    case 'setConfig': return setConfig_(ss, ctx, data);
+    case 'resetEventStats': return resetEventStats_(ss, ctx);
+    case 'reset': return reset_(ss, ctx);
     default: throw new Error('Acción no reconocida: ' + data.action);
   }
 }
 
-function upsertRunner_(ss, data) {
+/* ---------- Gestión multi-carrera ---------- */
+function ensureRacesIndex_(ss) {
+  const sheet = ensureSheet_(ss, RACES_SHEET, RACES_HEADERS, true);
+  if (sheet.getLastRow() < 2) {
+    const legacyConfig = readConfigMapBySheet_(ss, CONFIG_SHEET);
+    const defaultName = normalizeStr_(legacyConfig.raceName) || 'Carrera principal';
+    const defaultDate = normalizeDateValue_(legacyConfig.raceDate);
+    appendFormattedRow_(ss, RACES_SHEET, RACES_HEADERS, [
+      DEFAULT_RACE_ID, defaultName, defaultDate, panamaIso_(new Date()),
+      RUNNERS_SHEET, CONFIG_SHEET, LOG_SHEET
+    ], RACES_HEADERS);
+  }
+  return sheet;
+}
+
+function listRaces_(ss) {
+  ensureRacesIndex_(ss);
+  const rows = readObjects_(ss, RACES_SHEET);
+  if (!rows.length) {
+    return [{
+      id: DEFAULT_RACE_ID,
+      name: 'Carrera principal',
+      date: '',
+      created_at: '',
+      runners_sheet: RUNNERS_SHEET,
+      config_sheet: CONFIG_SHEET,
+      log_sheet: LOG_SHEET
+    }];
+  }
+  return rows.map(function (r) {
+    return {
+      id: normalizeStr_(r.id) || DEFAULT_RACE_ID,
+      name: normalizeStr_(r.name) || 'Carrera',
+      date: normalizeDateValue_(r.date),
+      created_at: normalizeStr_(r.created_at),
+      runners_sheet: normalizeStr_(r.runners_sheet) || RUNNERS_SHEET,
+      config_sheet: normalizeStr_(r.config_sheet) || CONFIG_SHEET,
+      log_sheet: normalizeStr_(r.log_sheet) || LOG_SHEET
+    };
+  });
+}
+
+function publicRace_(r) {
+  return {
+    id: r.id,
+    name: r.name,
+    date: r.date || '',
+    created_at: r.created_at || ''
+  };
+}
+
+function resolveRaceCtx_(ss, raceId, preloadedRaces) {
+  const targetId = normalizeStr_(raceId) || DEFAULT_RACE_ID;
+  const races = preloadedRaces || listRaces_(ss);
+  const found = races.find(function (r) { return r.id === targetId; }) || races[0];
+  return {
+    id: found.id,
+    name: found.name,
+    date: found.date || '',
+    runnersSheet: found.runners_sheet || RUNNERS_SHEET,
+    configSheet: found.config_sheet || CONFIG_SHEET,
+    logSheet: found.log_sheet || LOG_SHEET
+  };
+}
+
+function makeUniqueSheetName_(ss, baseName) {
+  const clean = String(baseName || 'Carrera')
+    .replace(/[\\/?*[\]:]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 75);
+  let candidate = clean;
+  let seq = 2;
+  while (ss.getSheetByName(candidate)) {
+    candidate = clean.slice(0, 70) + ' ' + seq++;
+  }
+  return candidate;
+}
+
+function createRace_(ss, data) {
+  const name = normalizeStr_(data.name);
+  if (!name) throw new Error('El nombre de la carrera es obligatorio');
+  const date = normalizeDateValue_(data.date);
+  const races = listRaces_(ss);
+  const id = 'c_' + Date.now().toString(36) + '_' + Math.floor(Math.random() * 1000);
+
+  const label = name.replace(/[\\/?*[\]:]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40) || ('Carrera ' + (races.length + 1));
+  const runnersSheetName = makeUniqueSheetName_(ss, label + ' · Corredores');
+  const configSheetName = makeUniqueSheetName_(ss, label + ' · Config');
+  const logSheetName = makeUniqueSheetName_(ss, label + ' · Log');
+
+  const rSheet = ensureSheet_(ss, runnersSheetName, RUNNER_HEADERS, true);
+  const cSheet = ensureSheet_(ss, configSheetName, ['key', 'value'], true);
+  const lSheet = ensureSheet_(ss, logSheetName, LOG_HEADERS, true);
+  applyTextColumnFormats_(rSheet, RUNNER_HEADERS, TEXT_RUNNER_COLUMNS);
+  applyTextColumnFormats_(lSheet, LOG_HEADERS, ['id', 'bib', 'time', 'recorded_at', 'operation_id']);
+
+  writeConfigMapBySheet_(ss, configSheetName, {
+    raceName: name,
+    raceDate: date,
+    heatStartTimes: '{}'
+  });
+
+  const createdAt = panamaIso_(new Date());
+  appendFormattedRow_(ss, RACES_SHEET, RACES_HEADERS, [
+    id, name, date, createdAt, runnersSheetName, configSheetName, logSheetName
+  ], RACES_HEADERS);
+  bumpRev_(id);
+
+  const updatedRaces = listRaces_(ss).map(publicRace_);
+  return {
+    race: { id: id, name: name, date: date, created_at: createdAt },
+    races: updatedRaces
+  };
+}
+
+function updateRaceIndexMeta_(ss, raceId, name, date) {
+  const sheet = ensureRacesIndex_(ss);
+  if (sheet.getLastRow() < 2) return;
+  const values = sheet.getDataRange().getValues();
+  const headers = values[0];
+  const idCol = headers.indexOf('id');
+  const nameCol = headers.indexOf('name');
+  const dateCol = headers.indexOf('date');
+  for (let row = 1; row < values.length; row++) {
+    if (normalizeStr_(values[row][idCol]) !== raceId) continue;
+    const rowValues = sanitizeRowForWrite_(headers, values[row]);
+    if (name !== undefined && name !== '' && nameCol >= 0) rowValues[nameCol] = name;
+    if (date !== undefined && dateCol >= 0) rowValues[dateCol] = date;
+    writeSingleRow_(sheet, row + 1, headers, rowValues, RACES_HEADERS);
+    bumpIndexRev_();
+    break;
+  }
+}
+
+function renameRace_(ss, data) {
+  const raceId = normalizeStr_(data.raceId);
+  const name = normalizeStr_(data.name);
+  if (!raceId || !name) throw new Error('ID y nombre de carrera requeridos');
+  const date = data.date !== undefined ? normalizeDateValue_(data.date) : undefined;
+  updateRaceIndexMeta_(ss, raceId, name, date);
+  const ctx = resolveRaceCtx_(ss, raceId);
+  const map = readConfigMapBySheet_(ss, ctx.configSheet);
+  map.raceName = name;
+  if (date !== undefined) map.raceDate = date;
+  writeConfigMapBySheet_(ss, ctx.configSheet, map);
+  bumpRev_(raceId);
+  return { races: listRaces_(ss).map(publicRace_) };
+}
+
+function deleteRace_(ss, data) {
+  const raceId = normalizeStr_(data.raceId);
+  if (!raceId) throw new Error('ID de carrera requerido');
+  if (raceId === DEFAULT_RACE_ID) throw new Error('La carrera principal no se puede eliminar; usa "Borrar base" si deseas vaciarla.');
+
+  const races = listRaces_(ss);
+  const target = races.find(function (r) { return r.id === raceId; });
+  if (!target) throw new Error('Carrera no encontrada');
+
+  [target.runners_sheet, target.config_sheet, target.log_sheet].forEach(function (sheetName) {
+    if (!sheetName) return;
+    if (sheetName === RUNNERS_SHEET || sheetName === CONFIG_SHEET || sheetName === LOG_SHEET || sheetName === RACES_SHEET || sheetName === OPS_SHEET) {
+      return;
+    }
+    const sh = ss.getSheetByName(sheetName);
+    if (sh) ss.deleteSheet(sh);
+  });
+
+  const indexSheet = ensureRacesIndex_(ss);
+  const values = indexSheet.getDataRange().getValues();
+  const idCol = values[0].indexOf('id');
+  for (let row = 1; row < values.length; row++) {
+    if (normalizeStr_(values[row][idCol]) === raceId) {
+      indexSheet.deleteRow(row + 1);
+      break;
+    }
+  }
+  return { deleted: raceId, races: listRaces_(ss).map(publicRace_) };
+}
+
+/* ---------- Operaciones por carrera ---------- */
+function upsertRunner_(ss, ctx, data) {
   const raw = data.runner || {};
   const bib = normalizeStr_(raw.bib);
   if (!bib) throw new Error('El número de dorsal es obligatorio');
 
-  const sheet = ensureSheet_(ss, RUNNERS_SHEET, RUNNER_HEADERS, true);
+  const sheet = ensureSheet_(ss, ctx.runnersSheet, RUNNER_HEADERS, true);
   const values = sheet.getDataRange().getValues();
   const headers = values.length ? values[0] : RUNNER_HEADERS;
   const bibCol = headers.indexOf('bib');
@@ -185,10 +421,12 @@ function upsertRunner_(ss, data) {
       delivered_at: '',
       returned_at: '',
       arrival_time: '',
-      arrival_timestamp: ''
+      arrival_timestamp: '',
+      net_time: ''
     }, raw, {
       bib: bib,
       arrival_time: normalizeTimeValue_(raw.arrival_time),
+      net_time: normalizeTimeValue_(raw.net_time),
       version: 1,
       updated_at: nowIso,
       updated_by: data.deviceId || ''
@@ -196,7 +434,7 @@ function upsertRunner_(ss, data) {
     const rowValues = headers.map(function (h) {
       return newObj[h] === undefined || newObj[h] === null ? '' : newObj[h];
     });
-    appendFormattedRow_(ss, RUNNERS_SHEET, headers, rowValues, TEXT_RUNNER_COLUMNS);
+    appendFormattedRow_(ss, ctx.runnersSheet, headers, rowValues, TEXT_RUNNER_COLUMNS);
     created = true;
   } else {
     const rowValues = sanitizeRowForWrite_(headers, values[foundRow]);
@@ -214,21 +452,20 @@ function upsertRunner_(ss, data) {
     writeSingleRow_(sheet, foundRow + 1, headers, rowValues, TEXT_RUNNER_COLUMNS);
   }
 
-  // Actualizar contadores del evento si ya existe línea base
-  const configMap = readConfigMap_(ss);
+  const configMap = readConfigMapBySheet_(ss, ctx.configSheet);
   let stats = parseJsonSafe_(configMap.eventStats, null);
   if (stats) {
     if (created) stats.newRegistrations = Number(stats.newRegistrations || 0) + 1;
     else stats.modifications = Number(stats.modifications || 0) + 1;
     configMap.eventStats = JSON.stringify(stats);
-    writeConfigMap_(ss, configMap);
+    writeConfigMapBySheet_(ss, ctx.configSheet, configMap);
   }
 
   return { created: created, version: version, eventStats: stats };
 }
 
-function mergeRunners_(ss, incoming, deviceId) {
-  const current = readObjects_(ss, RUNNERS_SHEET);
+function mergeRunners_(ss, ctx, incoming, deviceId) {
+  const current = readObjects_(ss, ctx.runnersSheet);
   const previousCount = current.length;
   const byBib = {};
   const orderedBibs = [];
@@ -255,6 +492,7 @@ function mergeRunners_(ss, incoming, deviceId) {
         returned_at: raw.returned_at || '',
         arrival_time: normalizeTimeValue_(raw.arrival_time),
         arrival_timestamp: raw.arrival_timestamp || '',
+        net_time: normalizeTimeValue_(raw.net_time),
         version: 1,
         updated_at: nowIso,
         updated_by: deviceId || ''
@@ -286,9 +524,9 @@ function mergeRunners_(ss, incoming, deviceId) {
   });
 
   const mergedList = orderedBibs.map(function (bib) { return byBib[bib]; });
-  writeObjects_(ss, RUNNERS_SHEET, RUNNER_HEADERS, mergedList, TEXT_RUNNER_COLUMNS);
+  writeObjects_(ss, ctx.runnersSheet, RUNNER_HEADERS, mergedList, TEXT_RUNNER_COLUMNS);
 
-  const configMap = readConfigMap_(ss);
+  const configMap = readConfigMapBySheet_(ss, ctx.configSheet);
   let stats = parseJsonSafe_(configMap.eventStats, null);
   if (!stats && previousCount === 0) {
     stats = {
@@ -308,7 +546,7 @@ function mergeRunners_(ss, incoming, deviceId) {
     stats.modifications = Number(stats.modifications || 0) + modified;
   }
   configMap.eventStats = JSON.stringify(stats);
-  writeConfigMap_(ss, configMap);
+  writeConfigMapBySheet_(ss, ctx.configSheet, configMap);
 
   return {
     created: created,
@@ -318,8 +556,8 @@ function mergeRunners_(ss, incoming, deviceId) {
   };
 }
 
-function updateRunner_(ss, data, fields) {
-  const sheet = ss.getSheetByName(RUNNERS_SHEET);
+function updateRunner_(ss, ctx, data, fields) {
+  const sheet = ss.getSheetByName(ctx.runnersSheet);
   if (!sheet) throw new Error('Hoja de corredores no encontrada');
   const values = sheet.getDataRange().getValues();
   if (values.length < 2) throw new Error('Sin datos en la hoja');
@@ -360,11 +598,11 @@ function updateRunner_(ss, data, fields) {
   throw new Error('Dorsal no encontrado: ' + data.bib);
 }
 
-function syncStopwatchResults_(ss, data) {
+function syncStopwatchResults_(ss, ctx, data) {
   const entries = Array.isArray(data.entries) ? data.entries : [];
   if (!entries.length) return { updatedCount: 0, synced: [], notFound: [] };
 
-  const sheet = ensureSheet_(ss, RUNNERS_SHEET, RUNNER_HEADERS, true);
+  const sheet = ensureSheet_(ss, ctx.runnersSheet, RUNNER_HEADERS, true);
   if (sheet.getLastRow() < 2) {
     return {
       updatedCount: 0,
@@ -435,8 +673,8 @@ function syncStopwatchResults_(ss, data) {
   };
 }
 
-function quickArrival_(ss, data) {
-  const sheet = ss.getSheetByName(RUNNERS_SHEET);
+function quickArrival_(ss, ctx, data) {
+  const sheet = ss.getSheetByName(ctx.runnersSheet);
   const targetBib = String(data.bib || '').trim();
   const timeStr = normalizeTimeValue_(data.time);
   const recordedAt = data.arrival_timestamp || data.clientTime || panamaIso_(new Date());
@@ -485,7 +723,8 @@ function quickArrival_(ss, data) {
   }
 
   const id = data.logId || Utilities.getUuid();
-  appendFormattedRow_(ss, LOG_SHEET, LOG_HEADERS, [
+  ensureSheet_(ss, ctx.logSheet, LOG_HEADERS, true);
+  appendFormattedRow_(ss, ctx.logSheet, LOG_HEADERS, [
     id, targetBib, timeStr, recordedAt, matched, wasOfficial, data.deviceId || '', data.operationId || ''
   ], ['id', 'bib', 'time', 'recorded_at', 'operation_id']);
 
@@ -499,8 +738,8 @@ function quickArrival_(ss, data) {
   };
 }
 
-function correctQuickArrival_(ss, data) {
-  const sheet = ss.getSheetByName(RUNNERS_SHEET);
+function correctQuickArrival_(ss, ctx, data) {
+  const sheet = ss.getSheetByName(ctx.runnersSheet);
   if (!sheet || sheet.getLastRow() < 2) return { matched: false, wasOfficial: false };
 
   const values = sheet.getDataRange().getValues();
@@ -563,7 +802,7 @@ function correctQuickArrival_(ss, data) {
     surnameCol >= 0 ? normalizeStr_(values[newRowIdx][surnameCol]) : ''
   ].filter(Boolean).join(' ');
 
-  updateOrAppendLogEntry_(ss, data.logId, {
+  updateOrAppendLogEntry_(ss, ctx.logSheet, data.logId, {
     id: data.logId || Utilities.getUuid(),
     bib: newBib,
     time: targetTime,
@@ -582,14 +821,14 @@ function correctQuickArrival_(ss, data) {
   };
 }
 
-function deleteQuickArrival_(ss, data) {
+function deleteQuickArrival_(ss, ctx, data) {
   const logId = String(data.logId || '').trim();
   const bib = String(data.bib || '').trim();
   const targetTime = normalizeTimeValue_(data.time);
   let deletedLog = false;
   let clearedRunner = false;
 
-  const logSheet = ss.getSheetByName(LOG_SHEET);
+  const logSheet = ss.getSheetByName(ctx.logSheet);
   if (logSheet && logId && logSheet.getLastRow() >= 2) {
     const finder = logSheet.getRange(2, 1, logSheet.getLastRow() - 1, 1)
       .createTextFinder(logId)
@@ -602,7 +841,7 @@ function deleteQuickArrival_(ss, data) {
   }
 
   if (data.clearRunnerArrival && bib && targetTime) {
-    const sheet = ss.getSheetByName(RUNNERS_SHEET);
+    const sheet = ss.getSheetByName(ctx.runnersSheet);
     if (sheet && sheet.getLastRow() >= 2) {
       const values = sheet.getDataRange().getValues();
       const headers = values[0];
@@ -634,9 +873,8 @@ function deleteQuickArrival_(ss, data) {
   return { deletedLog: deletedLog, clearedRunner: clearedRunner };
 }
 
-function updateOrAppendLogEntry_(ss, logId, entry) {
-  const sheet = ss.getSheetByName(LOG_SHEET);
-  if (!sheet) return;
+function updateOrAppendLogEntry_(ss, logSheetName, logId, entry) {
+  const sheet = ensureSheet_(ss, logSheetName, LOG_HEADERS, true);
   if (logId && sheet.getLastRow() >= 2) {
     const finder = sheet.getRange(2, 1, sheet.getLastRow() - 1, 1)
       .createTextFinder(String(logId))
@@ -649,14 +887,14 @@ function updateOrAppendLogEntry_(ss, logId, entry) {
       return;
     }
   }
-  appendFormattedRow_(ss, LOG_SHEET, LOG_HEADERS, [
+  appendFormattedRow_(ss, logSheetName, LOG_HEADERS, [
     entry.id, entry.bib, entry.time, entry.recorded_at,
     entry.matched, entry.was_official, entry.device_id, entry.operation_id
   ], ['id', 'bib', 'time', 'recorded_at', 'operation_id']);
 }
 
-function readConfigMap_(ss) {
-  const rows = readObjects_(ss, CONFIG_SHEET);
+function readConfigMapBySheet_(ss, configSheetName) {
+  const rows = readObjects_(ss, configSheetName);
   const map = {};
   rows.forEach(function (r) {
     if (r.key) map[String(r.key)] = r.value;
@@ -664,57 +902,60 @@ function readConfigMap_(ss) {
   return map;
 }
 
-function writeConfigMap_(ss, map) {
+function writeConfigMapBySheet_(ss, configSheetName, map) {
   const rows = Object.keys(map).map(function (k) {
     return { key: k, value: map[k] === undefined || map[k] === null ? '' : String(map[k]) };
   });
-  writeObjects_(ss, CONFIG_SHEET, ['key', 'value'], rows, ['key', 'value']);
+  writeObjects_(ss, configSheetName, ['key', 'value'], rows, ['key', 'value']);
 }
 
-function getConfig_(ss) {
-  const map = readConfigMap_(ss);
+function getConfig_(ss, ctx) {
+  const map = readConfigMapBySheet_(ss, ctx.configSheet);
   const heats = parseJsonSafe_(map.heatStartTimes, {});
   const eventStats = parseJsonSafe_(map.eventStats, null);
   return {
-    raceName: map.raceName ? String(map.raceName) : '',
-    raceDate: normalizeDateValue_(map.raceDate),
+    raceName: map.raceName ? String(map.raceName) : (ctx.name || ''),
+    raceDate: normalizeDateValue_(map.raceDate || ctx.date),
     heatStartTimes: heats || {},
     eventStats: eventStats
   };
 }
 
-function setConfig_(ss, data) {
-  const map = readConfigMap_(ss);
+function setConfig_(ss, ctx, data) {
+  const map = readConfigMapBySheet_(ss, ctx.configSheet);
   if (data.raceName !== undefined) map.raceName = String(data.raceName || '');
   if (data.raceDate !== undefined) map.raceDate = normalizeDateValue_(data.raceDate);
   if (data.heatStartTimes !== undefined) map.heatStartTimes = JSON.stringify(data.heatStartTimes || {});
-  writeConfigMap_(ss, map);
-  return { config: getConfig_(ss) };
+  writeConfigMapBySheet_(ss, ctx.configSheet, map);
+  if (data.raceName !== undefined || data.raceDate !== undefined) {
+    updateRaceIndexMeta_(ss, ctx.id, map.raceName, map.raceDate);
+  }
+  return { config: getConfig_(ss, ctx), races: listRaces_(ss).map(publicRace_) };
 }
 
-function resetEventStats_(ss) {
-  const runners = readObjects_(ss, RUNNERS_SHEET);
+function resetEventStats_(ss, ctx) {
+  const runners = readObjects_(ss, ctx.runnersSheet);
   const stats = {
     baselineTotal: runners.length,
     newRegistrations: 0,
     modifications: 0
   };
-  const map = readConfigMap_(ss);
+  const map = readConfigMapBySheet_(ss, ctx.configSheet);
   map.eventStats = JSON.stringify(stats);
-  writeConfigMap_(ss, map);
+  writeConfigMapBySheet_(ss, ctx.configSheet, map);
   return { eventStats: stats };
 }
 
-function reset_(ss) {
-  writeObjects_(ss, RUNNERS_SHEET, RUNNER_HEADERS, [], TEXT_RUNNER_COLUMNS);
-  writeObjects_(ss, LOG_SHEET, LOG_HEADERS, [], ['id', 'bib', 'time', 'recorded_at', 'operation_id']);
-  writeObjects_(ss, OPS_SHEET, OPS_HEADERS, [], ['operation_id', 'action', 'device_id', 'processed_at']);
-  const map = readConfigMap_(ss);
+function reset_(ss, ctx) {
+  writeObjects_(ss, ctx.runnersSheet, RUNNER_HEADERS, [], TEXT_RUNNER_COLUMNS);
+  writeObjects_(ss, ctx.logSheet, LOG_HEADERS, [], ['id', 'bib', 'time', 'recorded_at', 'operation_id']);
+  const map = readConfigMapBySheet_(ss, ctx.configSheet);
   delete map.eventStats;
-  writeConfigMap_(ss, map);
+  writeConfigMapBySheet_(ss, ctx.configSheet, map);
   return {};
 }
 
+/* ---------- Helpers de hojas y formatos ---------- */
 function ensureSheet_(ss, name, headers, forceCheckHeaders) {
   let sheet = ss.getSheetByName(name);
   if (!sheet) {
@@ -748,8 +989,8 @@ function readObjects_(ss, name) {
     .map(function (row) { return rowObject_(headers, row); });
 }
 
-function readRecentLog_(ss, limit) {
-  const sheet = ss.getSheetByName(LOG_SHEET);
+function readRecentLog_(ss, logSheetName, limit) {
+  const sheet = ss.getSheetByName(logSheetName);
   if (!sheet || sheet.getLastRow() < 2) return [];
   const lastRow = sheet.getLastRow();
   const lastCol = Math.max(sheet.getLastColumn(), LOG_HEADERS.length);
@@ -775,16 +1016,13 @@ function rowObject_(headers, row) {
 function formatReadCell_(header, val) {
   if (val === undefined || val === null) return '';
   if (val instanceof Date) {
-    if (header === 'arrival_time' || header === 'time') {
+    if (header === 'arrival_time' || header === 'time' || header === 'net_time') {
       const ms = val.getMilliseconds();
       const base = Utilities.formatDate(val, TZ, 'HH:mm:ss');
-      if (ms > 0) {
-        const cc = ('0' + Math.floor(ms / 10)).slice(-2);
-        return base + '.' + cc;
-      }
+      if (ms > 0) return base + '.' + ('00' + ms).slice(-3);
       return base;
     }
-    if (header === 'raceDate' || header === 'birthday') {
+    if (header === 'raceDate' || header === 'birthday' || header === 'date') {
       return Utilities.formatDate(val, TZ, 'yyyy-MM-dd');
     }
     return panamaIso_(val);
@@ -874,14 +1112,32 @@ function recordOperation_(ss, data) {
   }
 }
 
-function getRev_() {
-  return PropertiesService.getScriptProperties().getProperty(REV_PROP_KEY) || '';
+function getIndexRev_() {
+  return PropertiesService.getScriptProperties().getProperty(INDEX_REV_KEY) || '';
 }
 
-function bumpRev_() {
+function bumpIndexRev_() {
   const next = String(Date.now()) + '-' + Math.floor(Math.random() * 10000);
-  PropertiesService.getScriptProperties().setProperty(REV_PROP_KEY, next);
+  PropertiesService.getScriptProperties().setProperty(INDEX_REV_KEY, next);
   return next;
+}
+
+function getRev_(raceId) {
+  const key = REV_PREFIX + (raceId || DEFAULT_RACE_ID);
+  return PropertiesService.getScriptProperties().getProperty(key) || '';
+}
+
+function bumpRev_(raceId) {
+  const key = REV_PREFIX + (raceId || DEFAULT_RACE_ID);
+  const next = String(Date.now()) + '-' + Math.floor(Math.random() * 10000);
+  PropertiesService.getScriptProperties().setProperty(key, next);
+  return next;
+}
+
+function getCombinedRev_(raceId) {
+  const idx = getIndexRev_() || bumpIndexRev_();
+  const r = getRev_(raceId) || bumpRev_(raceId);
+  return idx + ':' + r;
 }
 
 function normalizeStr_(v) {
@@ -893,7 +1149,7 @@ function normalizeTimeValue_(val) {
   if (val instanceof Date) {
     const ms = val.getMilliseconds();
     const base = Utilities.formatDate(val, TZ, 'HH:mm:ss');
-    if (ms > 0) return base + '.' + ('0' + Math.floor(ms / 10)).slice(-2);
+    if (ms > 0) return base + '.' + ('00' + ms).slice(-3);
     return base;
   }
   const str = String(val).trim();

@@ -8,6 +8,9 @@ export const OFFLINE_QUEUE_KEY = 'chip_offline_queue_v1';
 export const LOGO_KEY = 'chip_logo_base64_v1';
 export const DATA_REV_KEY = 'chip_data_rev_v3';
 export const SOUND_ENABLED_KEY = 'chip_sound_enabled_v1';
+export const ACTIVE_RACE_ID_KEY = 'chip_active_race_id_v1';
+export const RACES_LIST_KEY = 'chip_races_list_v1';
+export const DEFAULT_RACE_ID = 'default';
 
 export const POLL_INTERVAL_MS = 8000;
 export const PANAMA_TIME_ZONE = 'America/Panama';

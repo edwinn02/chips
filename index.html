@@ -34,6 +34,10 @@
       </div>
     </div>
     <div class="header-right">
+      <div class="race-switcher" title="Cambiar carrera activa">
+        <select id="header-race-select" aria-label="Carrera activa"></select>
+        <button type="button" id="btn-header-new-race" title="Crear nueva carrera">＋</button>
+      </div>
       <div class="sync-status" id="offline-status" style="display:none; border-color:var(--amber); color:var(--amber);">
         <span class="sync-dot" style="background:var(--amber);"></span>
         <span id="offline-status-text">0 pendientes (Offline)</span>
@@ -278,6 +282,15 @@
     <!-- CONFIG -->
     <section class="view" id="view-config">
       <div class="panel">
+        <h2>
+          Carreras guardadas
+          <button type="button" class="btn btn-sm btn-primary" id="btn-config-new-race">＋ Nueva carrera</button>
+        </h2>
+        <p class="search-hint" style="margin-top:0; margin-bottom:14px;">Cada carrera se guarda por separado en el mismo Google Sheet (corredores, tiempos y cronómetro independientes). Cambia entre ellas en cualquier momento sin perder datos.</p>
+        <div id="races-list-wrap" class="races-list"></div>
+      </div>
+
+      <div class="panel">
         <h2>Módulos activos</h2>
         <label style="display:flex; align-items:center; gap:10px; cursor:pointer;">
           <input type="checkbox" id="toggle-timing" style="width:18px; height:18px; cursor:pointer;">
@@ -500,6 +513,35 @@
             <button type="button" class="btn btn-ghost" id="btn-quick-modal-cancel">Cancelar</button>
             <button type="submit" class="btn btn-primary">Guardar dorsal</button>
           </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: NUEVA CARRERA -->
+  <div class="modal-backdrop" id="new-race-modal" role="dialog" aria-modal="true" aria-labelledby="new-race-modal-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="new-race-modal-title">Nueva carrera</h3>
+        <button type="button" class="btn btn-sm btn-ghost" id="btn-new-race-close">✕</button>
+      </div>
+      <form id="new-race-form">
+        <div class="modal-body">
+          <div class="form-grid">
+            <div class="form-field full">
+              <label for="nr-name">Nombre de la carrera *</label>
+              <input type="text" id="nr-name" required autocomplete="off" placeholder="Ej: Carrera 2 · Tarde / 5K Nocturna">
+            </div>
+            <div class="form-field full">
+              <label for="nr-date">Fecha</label>
+              <input type="date" id="nr-date">
+            </div>
+          </div>
+          <p class="field-note">Se crearán sus propias pestañas en tu Google Sheet actual. Tu carrera anterior quedará guardada intacta y podrás volver a ella desde el selector superior.</p>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost" id="btn-new-race-cancel">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Crear y abrir carrera</button>
         </div>
       </form>
     </div>

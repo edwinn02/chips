@@ -2069,6 +2069,118 @@ main {
   background: rgba(196, 34, 33, .04);
 }
 
+/* ---------- Multi-carrera: selector en header y panel en Configuración ---------- */
+.race-switcher {
+  display: inline-flex;
+  align-items: center;
+  background: rgba(255, 255, 255, .12);
+  border: 1px solid rgba(255, 255, 255, .22);
+  border-radius: 999px;
+  padding: 3px 4px 3px 12px;
+  gap: 6px;
+  backdrop-filter: blur(10px);
+}
+
+.race-switcher select {
+  appearance: none;
+  background: transparent;
+  border: none;
+  color: #ffffff;
+  font-family: 'Inter', sans-serif;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  max-width: 190px;
+  padding: 5px 4px;
+}
+
+.race-switcher select:focus {
+  outline: none;
+}
+
+.race-switcher select option {
+  background: #031521;
+  color: #ffffff;
+}
+
+.race-switcher button {
+  appearance: none;
+  border: none;
+  background: #c42221;
+  color: #ffffff;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background .15s ease;
+}
+
+.race-switcher button:hover {
+  background: #a91c1b;
+}
+
+.races-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.race-item-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  background: #f7f9fb;
+  border: 1px solid #e0e7eb;
+  border-radius: 14px;
+  flex-wrap: wrap;
+}
+
+.race-item-row.active {
+  border-color: rgba(196, 34, 33, .45);
+  background: rgba(196, 34, 33, .04);
+}
+
+.race-item-name {
+  font-weight: 700;
+  font-size: 15px;
+  color: #031521;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.race-active-pill {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: .05em;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: #c42221;
+  color: #ffffff;
+}
+
+.race-item-meta {
+  font-size: 12.5px;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.race-item-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 .sw-lap-center {
   flex: 1;
   min-width: 150px;

@@ -71,8 +71,17 @@ import {
   exportStopwatchExcel,
   exportStopwatchPdf
 } from './ui/cronometro.js';
+import {
+  renderRaceSelector,
+  selectRace,
+  openNewRaceModal,
+  closeNewRaceModal,
+  createNewRaceFromModal,
+  deleteRaceById
+} from './ui/races.js';
 
 function renderActiveView() {
+  renderRaceSelector();
   switch (state.activeView) {
     case 'dashboard':
       renderDashboard();
@@ -99,6 +108,7 @@ function renderActiveView() {
 }
 
 function renderAllViews() {
+  renderRaceSelector();
   renderDashboard();
   renderConfigStats();
   renderRunnerList();
@@ -339,6 +349,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (e.key === 'Escape') {
       closeRunnerModal();
       closeQuickEntryModal();
+      closeNewRaceModal();
       return;
     }
 
@@ -347,7 +358,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const modalOpen =
       document.getElementById('runner-modal')?.classList.contains('open') ||
-      document.getElementById('quick-entry-modal')?.classList.contains('open');
+      document.getElementById('quick-entry-modal')?.classList.contains('open') ||
+      document.getElementById('new-race-modal')?.classList.contains('open');
     if (modalOpen) return;
 
     const tag = (e.target && e.target.tagName) || '';
@@ -375,6 +387,35 @@ document.addEventListener('DOMContentLoaded', () => {
     } else if (e.key === 'r' || e.key === 'R') {
       e.preventDefault();
       resetStopwatchClock();
+    }
+  });
+
+  // Multi-carrera: selector en header, panel en Configuración y modal Nueva Carrera
+  const onRaceSwitched = () => {
+    populateHeatConfigUI();
+    renderAllViews();
+  };
+  document.getElementById('header-race-select').addEventListener('change', e => {
+    selectRace(e.target.value, { onSwitched: onRaceSwitched });
+  });
+  document.getElementById('btn-header-new-race').addEventListener('click', openNewRaceModal);
+  document.getElementById('btn-config-new-race').addEventListener('click', openNewRaceModal);
+  document.getElementById('btn-new-race-close').addEventListener('click', closeNewRaceModal);
+  document.getElementById('btn-new-race-cancel').addEventListener('click', closeNewRaceModal);
+  document.getElementById('new-race-modal').addEventListener('click', e => {
+    if (e.target.id === 'new-race-modal') closeNewRaceModal();
+  });
+  document.getElementById('new-race-form').addEventListener('submit', e => {
+    e.preventDefault();
+    createNewRaceFromModal({ onSwitched: onRaceSwitched });
+  });
+  document.getElementById('races-list-wrap').addEventListener('click', e => {
+    const btn = e.target.closest('button[data-action]');
+    if (!btn) return;
+    if (btn.dataset.action === 'select-race') {
+      selectRace(btn.dataset.raceId, { onSwitched: onRaceSwitched });
+    } else if (btn.dataset.action === 'delete-race') {
+      deleteRaceById(btn.dataset.raceId, { onSwitched: onRaceSwitched });
     }
   });
 

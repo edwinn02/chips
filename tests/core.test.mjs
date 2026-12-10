@@ -24,6 +24,7 @@ import {
 } from '../js/timing.js';
 import { buildHeaderMap, validateImportRows } from '../js/importer.js';
 import { formatStopwatchMs, findRunnerByBib, getDuplicateBibKeys } from '../js/ui/cronometro.js';
+import { runnersCacheKeyFor, configCacheKeyFor, revCacheKeyFor } from '../js/state.js';
 
 test('escapeHtml protege contra XSS y comillas en nombres', () => {
   assert.equal(escapeHtml("O'Connor"), 'O&#39;Connor');
@@ -154,6 +155,15 @@ test('formatStopwatchMs y findRunnerByBib resuelven dorsales exactos y con ceros
   const dups = getDuplicateBibKeys([{ bib: '15' }, { bib: '015' }, { bib: '7' }]);
   assert.equal(dups.has('15'), true);
   assert.equal(dups.has('7'), false);
+});
+
+test('Claves de caché multi-carrera conservan compatibilidad con default y aíslan carreras nuevas', () => {
+  assert.equal(runnersCacheKeyFor('default'), 'chip_runners_cache_v2');
+  assert.equal(runnersCacheKeyFor('c_abc'), 'chip_runners_cache_v2_c_abc');
+  assert.equal(configCacheKeyFor('default'), 'chip_config_cache_v2');
+  assert.equal(configCacheKeyFor('c_abc'), 'chip_config_cache_v2_c_abc');
+  assert.equal(revCacheKeyFor('default'), 'chip_data_rev_v3');
+  assert.equal(revCacheKeyFor('c_abc'), 'chip_data_rev_v3_c_abc');
 });
 
 test('validateImportRows detecta alias en español y duplicados de dorsal/EPC', () => {
