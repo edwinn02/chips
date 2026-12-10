@@ -3,7 +3,7 @@
   "short_name": "Carrera Chips",
   "description": "Entrega de chips, cronometraje y resultados de carrera",
   "lang": "es-PA",
-  "start_url": "./Index.html",
+  "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
   "background_color": "#0E1013",
@@ -11,7 +11,7 @@
   "orientation": "any",
   "icons": [
     {
-      "src": "icon.svg",
+      "src": "./icon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any maskable"
