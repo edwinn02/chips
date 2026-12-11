@@ -1,5 +1,5 @@
-const CACHE_NAME = 'carrera-chips-v10';
-const CDN_CACHE_NAME = 'carrera-chips-cdn-v10';
+const CACHE_NAME = 'carrera-chips-v11';
+const CDN_CACHE_NAME = 'carrera-chips-cdn-v11';
 
 const APP_SHELL = [
   './',
@@ -35,7 +35,17 @@ const CACHEABLE_CDN_HOSTS = new Set([
 
 self.addEventListener('install', event => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then(cache => cache.addAll(APP_SHELL))
+    caches.open(CACHE_NAME).then(cache =>
+      Promise.all(
+        APP_SHELL.map(url =>
+          fetch(new Request(url, { cache: 'no-cache' }))
+            .then(resp => {
+              if (resp && resp.ok) return cache.put(url, resp);
+            })
+            .catch(() => {})
+        )
+      )
+    )
   );
   self.skipWaiting();
 });
@@ -78,17 +88,17 @@ self.addEventListener('fetch', event => {
     return;
   }
 
-  // Archivos locales de la app (GitHub Pages): network-first con fallback a caché
+  // Archivos locales de la app (GitHub Pages): network-first sin caché HTTP vieja + fallback offline
   if (url.origin === self.location.origin) {
     event.respondWith(
-      fetch(event.request).then(response => {
+      fetch(event.request, { cache: 'no-cache' }).then(response => {
         if (response && response.ok) {
           const copy = response.clone();
           caches.open(CACHE_NAME).then(cache => cache.put(event.request, copy));
         }
         return response;
       }).catch(() =>
-        caches.match(event.request).then(response => {
+        caches.match(event.request, { ignoreSearch: true }).then(response => {
           if (response) return response;
           if (event.request.mode === 'navigate') return caches.match('./index.html');
           return response;

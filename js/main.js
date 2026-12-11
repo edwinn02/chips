@@ -425,41 +425,46 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
 
+  const onEl = (id, evt, fn) => {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener(evt, fn);
+  };
+
   // Botones y delegación de la vista Cronómetro
   document.addEventListener('visibilitychange', handleStopwatchVisibility);
-  document.getElementById('btn-sw-toggle').addEventListener('click', e => {
+  onEl('btn-sw-toggle', 'click', e => {
     e.currentTarget.blur();
     toggleStopwatch();
   });
-  document.getElementById('btn-sw-mark').addEventListener('click', e => {
+  onEl('btn-sw-mark', 'click', e => {
     e.currentTarget.blur();
     markStopwatchLap();
   });
-  document.getElementById('btn-sw-reset').addEventListener('click', e => {
+  onEl('btn-sw-reset', 'click', e => {
     e.currentTarget.blur();
     resetStopwatchClock();
   });
-  document.getElementById('btn-sw-next-round').addEventListener('click', e => {
+  onEl('btn-sw-next-round', 'click', e => {
     e.currentTarget.blur();
     nextStopwatchRound();
   });
-  document.getElementById('btn-sw-prev-round').addEventListener('click', e => {
+  onEl('btn-sw-prev-round', 'click', e => {
     e.currentTarget.blur();
     prevStopwatchRound();
   });
-  document.getElementById('chk-sw-auto-reset').addEventListener('change', e => {
+  onEl('chk-sw-auto-reset', 'change', e => {
     e.currentTarget.blur();
     setStopwatchAutoReset(e.target.checked);
   });
-  document.getElementById('sw-view-mode').addEventListener('change', e => {
+  onEl('sw-view-mode', 'change', e => {
     e.currentTarget.blur();
     setStopwatchViewMode(e.target.value);
   });
-  document.getElementById('sw-round-filter').addEventListener('change', e => {
+  onEl('sw-round-filter', 'change', e => {
     e.currentTarget.blur();
     setStopwatchRoundFilter(e.target.value);
   });
-  document.getElementById('btn-sw-sync').addEventListener('click', e => {
+  onEl('btn-sw-sync', 'click', e => {
     e.currentTarget.blur();
     syncStopwatchToSheets({
       onAfterSync: () => {
@@ -469,37 +474,39 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     });
   });
-  document.getElementById('btn-sw-undo').addEventListener('click', e => {
+  onEl('btn-sw-undo', 'click', e => {
     e.currentTarget.blur();
     undoDeleteStopwatchLap();
   });
-  document.getElementById('btn-sw-export-excel').addEventListener('click', exportStopwatchExcel);
-  document.getElementById('btn-sw-export-pdf').addEventListener('click', exportStopwatchPdf);
-  document.getElementById('btn-sw-clear').addEventListener('click', clearStopwatchSession);
+  onEl('btn-sw-export-excel', 'click', exportStopwatchExcel);
+  onEl('btn-sw-export-pdf', 'click', exportStopwatchPdf);
+  onEl('btn-sw-clear', 'click', clearStopwatchSession);
 
   const swList = document.getElementById('sw-laps-list');
-  swList.addEventListener('input', e => {
-    const bibInput = e.target.closest('input[data-sw-bib-id]');
-    if (bibInput) {
-      updateStopwatchLapBib(bibInput.dataset.swBibId, bibInput.value);
-      return;
-    }
-    const penInput = e.target.closest('input[data-sw-pen-id]');
-    if (penInput) {
-      updateStopwatchLapPenalty(penInput.dataset.swPenId, penInput.value);
-    }
-  });
-  swList.addEventListener('click', e => {
-    const addPenBtn = e.target.closest('button[data-action="sw-add-penalty"]');
-    if (addPenBtn) {
-      addPenBtn.blur();
-      addStopwatchLapPenalty(addPenBtn.dataset.lapId, Number(addPenBtn.dataset.delta || 5));
-      return;
-    }
-    const btn = e.target.closest('button[data-action="sw-delete-lap"]');
-    if (!btn) return;
-    deleteStopwatchLap(btn.dataset.lapId);
-  });
+  if (swList) {
+    swList.addEventListener('input', e => {
+      const bibInput = e.target.closest('input[data-sw-bib-id]');
+      if (bibInput) {
+        updateStopwatchLapBib(bibInput.dataset.swBibId, bibInput.value);
+        return;
+      }
+      const penInput = e.target.closest('input[data-sw-pen-id]');
+      if (penInput) {
+        updateStopwatchLapPenalty(penInput.dataset.swPenId, penInput.value);
+      }
+    });
+    swList.addEventListener('click', e => {
+      const addPenBtn = e.target.closest('button[data-action="sw-add-penalty"]');
+      if (addPenBtn) {
+        addPenBtn.blur();
+        addStopwatchLapPenalty(addPenBtn.dataset.lapId, Number(addPenBtn.dataset.delta || 5));
+        return;
+      }
+      const btn = e.target.closest('button[data-action="sw-delete-lap"]');
+      if (!btn) return;
+      deleteStopwatchLap(btn.dataset.lapId);
+    });
+  }
 
   // Salida simultánea de todos los heats
   document.getElementById('btn-start-all-heats').addEventListener('click', () => {
