@@ -19,8 +19,10 @@ function defaultSession() {
     startedAtEpoch: null,
     accumulatedMs: 0,
     lastMarkElapsedMs: 0,
-    series: 1,
-    sortByRanking: false,
+    round: 1,
+    autoResetOnMark: true,
+    viewMode: 'capture', // 'capture' | 'best' | 'sum'
+    roundFilter: 'all',
     laps: []
   };
 }
@@ -29,6 +31,9 @@ function migrateLap(raw) {
   const lap = { ...raw };
   if (lap.bib === undefined) {
     lap.bib = lap.label ? String(lap.label).trim() : '';
+  }
+  if (lap.round === undefined) {
+    lap.round = Number(lap.series || 1);
   }
   if (lap.synced === undefined) lap.synced = false;
   if (lap.penaltySec === undefined) lap.penaltySec = 0;
@@ -43,13 +48,18 @@ function loadSession(raceId = state.activeRaceId) {
     const raw = localStorage.getItem(stopwatchKeyForRace(raceId));
     if (!raw) return defaultSession();
     const parsed = JSON.parse(raw);
+    const migratedViewMode = parsed.viewMode
+      ? parsed.viewMode
+      : (parsed.sortByRanking ? 'best' : 'capture');
     return {
       running: !!parsed.running,
       startedAtEpoch: parsed.startedAtEpoch || null,
       accumulatedMs: Number(parsed.accumulatedMs || 0),
       lastMarkElapsedMs: Number(parsed.lastMarkElapsedMs || 0),
-      series: Number(parsed.series || 1),
-      sortByRanking: !!parsed.sortByRanking,
+      round: Number(parsed.round || parsed.series || 1),
+      autoResetOnMark: parsed.autoResetOnMark !== undefined ? !!parsed.autoResetOnMark : true,
+      viewMode: migratedViewMode,
+      roundFilter: parsed.roundFilter || 'all',
       laps: Array.isArray(parsed.laps) ? parsed.laps.map(migrateLap) : []
     };
   } catch (_) {
@@ -166,18 +176,102 @@ export function findRunnerByBib(rawBib, runnersList = state.runners) {
   return null;
 }
 
+/**
+ * Detecta dorsales repetidos dentro de la MISMA ronda (un mismo dorsal en R1 y R2 es válido).
+ */
 export function getDuplicateBibKeys(laps = sw.laps) {
   const counts = new Map();
   for (const lap of laps) {
     const key = normalizeBibKey(lap.bib);
     if (!key) continue;
-    counts.set(key, (counts.get(key) || 0) + 1);
+    const round = Number(lap.round || lap.series || 1);
+    const composite = `${round}::${key}`;
+    counts.set(composite, (counts.get(composite) || 0) + 1);
   }
   const dups = new Set();
-  for (const [key, count] of counts.entries()) {
-    if (count > 1) dups.add(key);
+  for (const [composite, count] of counts.entries()) {
+    if (count > 1) dups.add(composite);
   }
   return dups;
+}
+
+function isLapDuplicateInRound(lap, dupSet) {
+  const key = normalizeBibKey(lap.bib);
+  if (!key) return false;
+  const round = Number(lap.round || lap.series || 1);
+  return dupSet.has(`${round}::${key}`);
+}
+
+/**
+ * Agrupa marcas por corredor a través de todas las rondas (R1..RN) y calcula
+ * Mejor Ronda y Suma Total de Rondas.
+ */
+export function computeRoundRankings(laps = sw.laps, runnersList = state.runners, mode = 'best') {
+  const roundsSet = new Set();
+  const byRunner = new Map();
+
+  for (const lap of laps) {
+    const round = Number(lap.round || lap.series || 1);
+    roundsSet.add(round);
+
+    const bibRaw = String(lap.bib || '').trim();
+    const key = bibRaw ? normalizeBibKey(bibRaw) : `anon_${lap.id}`;
+    const runner = bibRaw ? findRunnerByBib(bibRaw, runnersList) : null;
+    const effMs = getEffectiveLapMs(lap);
+    const penSec = Math.max(0, Number(lap.penaltySec || 0) || 0);
+
+    if (!byRunner.has(key)) {
+      byRunner.set(key, {
+        key,
+        bib: runner ? runner.bib : bibRaw,
+        runner,
+        byRound: {},
+        penByRound: {},
+        latestCapturedAt: lap.capturedAtIso || '',
+        totalPenaltySec: 0
+      });
+    }
+    const rec = byRunner.get(key);
+    if (!rec.runner && runner) {
+      rec.runner = runner;
+      rec.bib = runner.bib;
+    }
+    if (rec.byRound[round] === undefined || effMs < rec.byRound[round]) {
+      rec.byRound[round] = effMs;
+      rec.penByRound[round] = penSec;
+    }
+    if ((lap.capturedAtIso || '') > rec.latestCapturedAt) {
+      rec.latestCapturedAt = lap.capturedAtIso || '';
+    }
+  }
+
+  const rounds = Array.from(roundsSet).sort((a, b) => a - b);
+  const rows = [];
+  for (const rec of byRunner.values()) {
+    const roundValues = Object.values(rec.byRound);
+    if (!roundValues.length) continue;
+    const bestMs = Math.min(...roundValues);
+    const sumMs = roundValues.reduce((acc, v) => acc + v, 0);
+    const totalPen = Object.values(rec.penByRound).reduce((acc, v) => acc + v, 0);
+    rows.push({
+      ...rec,
+      roundsCount: roundValues.length,
+      bestMs,
+      sumMs,
+      totalPenaltySec: Math.round(totalPen * 100) / 100
+    });
+  }
+
+  if (mode === 'sum') {
+    rows.sort((a, b) => {
+      if (b.roundsCount !== a.roundsCount) return b.roundsCount - a.roundsCount;
+      return a.sumMs - b.sumMs;
+    });
+  } else {
+    rows.sort((a, b) => a.bestMs - b.bestMs);
+  }
+
+  return { rounds, rows };
 }
 
 function formatCaptureMeta(iso) {
@@ -205,9 +299,9 @@ function captureIsoToPanamaClock(iso) {
   return `${p.hour}:${p.minute}:${p.second}.${p.cc}`;
 }
 
-function buildRunnerDisplayHtml(bibValue, matched, isDup, isSynced) {
+function buildRunnerDisplayHtml(bibValue, matched, isDup, isSynced, roundNum) {
   const clean = String(bibValue || '').trim();
-  const dupBadge = isDup ? `<span class="sw-dup-badge">⚠ Dorsal duplicado</span>` : '';
+  const dupBadge = isDup ? `<span class="sw-dup-badge">⚠ Repetido en R${roundNum}</span>` : '';
   const syncBadge = isSynced ? `<span class="sw-sync-badge">☁ En Resultados</span>` : '';
 
   if (!clean) {
@@ -235,16 +329,22 @@ function updateDisplayNodes() {
   const mainEl = document.getElementById('sw-main-display');
   const lapLabelEl = document.getElementById('sw-current-lap-label');
   const lapTimeEl = document.getElementById('sw-current-lap-time');
-  const seriesEl = document.getElementById('sw-series-badge');
+  const roundEl = document.getElementById('sw-series-badge');
+  const prevBtn = document.getElementById('btn-sw-prev-round');
 
   const elapsed = getStopwatchElapsedMs();
   const currentSplit = Math.max(0, elapsed - sw.lastMarkElapsedMs);
-  const nextNum = sw.laps.filter(l => l.series === sw.series).length + 1;
+  const roundCount = sw.laps.filter(l => Number(l.round || 1) === sw.round).length;
 
   if (mainEl) mainEl.textContent = formatStopwatchMs(elapsed);
-  if (lapLabelEl) lapLabelEl.textContent = `Marca ${String(nextNum).padStart(2, '0')}`;
+  if (lapLabelEl) {
+    lapLabelEl.textContent = sw.autoResetOnMark
+      ? `Ronda ${sw.round} · Pasada ${String(roundCount + 1).padStart(2, '0')}`
+      : `Marca ${String(roundCount + 1).padStart(2, '0')}`;
+  }
   if (lapTimeEl) lapTimeEl.textContent = formatStopwatchMs(currentSplit);
-  if (seriesEl) seriesEl.textContent = `SERIE ${String(sw.series).padStart(2, '0')}`;
+  if (roundEl) roundEl.textContent = `RONDA ${String(sw.round).padStart(2, '0')}`;
+  if (prevBtn) prevBtn.disabled = sw.round <= 1;
 }
 
 function updateSyncButtonLabel() {
@@ -260,6 +360,23 @@ function updateUndoButtonUI() {
   const undoBtn = document.getElementById('btn-sw-undo');
   if (!undoBtn) return;
   undoBtn.style.display = lastDeleted ? 'inline-flex' : 'none';
+}
+
+function populateRoundFilterSelect() {
+  const sel = document.getElementById('sw-round-filter');
+  if (!sel) return;
+  const rounds = new Set([sw.round]);
+  sw.laps.forEach(l => rounds.add(Number(l.round || 1)));
+  const sorted = Array.from(rounds).sort((a, b) => a - b);
+  sel.innerHTML =
+    `<option value="all">Todas las rondas</option>` +
+    sorted.map(r => `<option value="${r}">Solo Ronda ${r}</option>`).join('');
+  if (sw.roundFilter === 'all' || sorted.includes(Number(sw.roundFilter))) {
+    sel.value = String(sw.roundFilter);
+  } else {
+    sw.roundFilter = 'all';
+    sel.value = 'all';
+  }
 }
 
 function startRafLoop() {
@@ -285,7 +402,8 @@ function stopRafLoop() {
 export function updateStopwatchButtons() {
   const toggleBtn = document.getElementById('btn-sw-toggle');
   const markBtn = document.getElementById('btn-sw-mark');
-  const sortBtn = document.getElementById('btn-sw-sort');
+  const modeSel = document.getElementById('sw-view-mode');
+  const autoChk = document.getElementById('chk-sw-auto-reset');
 
   if (toggleBtn) {
     toggleBtn.textContent = sw.running ? '⏸ Pausar' : (sw.accumulatedMs > 0 ? '▶ Reanudar' : '▶ Iniciar');
@@ -293,12 +411,68 @@ export function updateStopwatchButtons() {
   }
   if (markBtn) {
     markBtn.classList.toggle('is-ready', sw.running);
+    markBtn.textContent = sw.autoResetOnMark
+      ? (sw.running ? '🏁 Finalizar pasada' : '▶ Iniciar / Marcar')
+      : '🏁 Marcar tiempo';
   }
-  if (sortBtn) {
-    sortBtn.textContent = sw.sortByRanking ? '🕒 Ver orden de llegada' : '🏆 Ver ranking';
-  }
+  if (modeSel) modeSel.value = sw.viewMode;
+  if (autoChk) autoChk.checked = sw.autoResetOnMark;
+
+  populateRoundFilterSelect();
   updateSyncButtonLabel();
   updateUndoButtonUI();
+}
+
+export function setStopwatchAutoReset(enabled) {
+  sw.autoResetOnMark = !!enabled;
+  saveSession();
+  updateStopwatchButtons();
+  updateDisplayNodes();
+}
+
+export function setStopwatchViewMode(mode) {
+  if (!['capture', 'best', 'sum'].includes(mode)) return;
+  sw.viewMode = mode;
+  saveSession();
+  updateStopwatchButtons();
+  renderStopwatchLaps();
+}
+
+export function setStopwatchRoundFilter(val) {
+  sw.roundFilter = val || 'all';
+  saveSession();
+  renderStopwatchLaps();
+}
+
+export function nextStopwatchRound() {
+  sw.round += 1;
+  sw.running = false;
+  sw.startedAtEpoch = null;
+  sw.accumulatedMs = 0;
+  sw.lastMarkElapsedMs = 0;
+  stopRafLoop();
+  releaseWakeLock();
+  saveSession();
+  updateStopwatchButtons();
+  updateDisplayNodes();
+  renderStopwatchLaps();
+  showToast(`✓ Cambiado a Ronda ${sw.round} (todas las marcas de rondas anteriores siguen guardadas)`);
+}
+
+export function prevStopwatchRound() {
+  if (sw.round <= 1) return;
+  sw.round -= 1;
+  sw.running = false;
+  sw.startedAtEpoch = null;
+  sw.accumulatedMs = 0;
+  sw.lastMarkElapsedMs = 0;
+  stopRafLoop();
+  releaseWakeLock();
+  saveSession();
+  updateStopwatchButtons();
+  updateDisplayNodes();
+  renderStopwatchLaps();
+  showToast(`Ronda activa: Ronda ${sw.round}`);
 }
 
 export function toggleStopwatch() {
@@ -324,21 +498,21 @@ export function toggleStopwatch() {
 export function markStopwatchLap() {
   if (!sw.running && sw.accumulatedMs === 0) {
     toggleStopwatch();
-    showToast('▶ Cronómetro iniciado · presiona Espacio en cada llegada');
+    showToast(`▶ Ronda ${sw.round} iniciada · presiona Espacio al cruzar la meta`);
     return;
   }
 
   const nowEpoch = Date.now();
   const totalMs = getStopwatchElapsedMs(nowEpoch);
   const splitMs = Math.max(0, totalMs - sw.lastMarkElapsedMs);
-  sw.lastMarkElapsedMs = totalMs;
 
-  const seriesCount = sw.laps.filter(l => l.series === sw.series).length + 1;
+  const roundOrder = sw.laps.filter(l => Number(l.round || 1) === sw.round).length + 1;
   const lap = {
     id: newId(),
     num: sw.laps.length + 1,
-    series: sw.series,
-    seriesOrder: seriesCount,
+    round: sw.round,
+    series: sw.round,
+    roundOrder,
     totalMs,
     splitMs,
     capturedAtIso: new Date(nowEpoch).toISOString(),
@@ -348,6 +522,19 @@ export function markStopwatchLap() {
   };
 
   sw.laps.unshift(lap);
+
+  if (sw.autoResetOnMark) {
+    // Modo 1 a 1: guarda la pasada y deja el reloj en 00:00:00.000 listo para el siguiente corredor de la misma ronda
+    sw.running = false;
+    sw.startedAtEpoch = null;
+    sw.accumulatedMs = 0;
+    sw.lastMarkElapsedMs = 0;
+    stopRafLoop();
+    releaseWakeLock();
+  } else {
+    sw.lastMarkElapsedMs = totalMs;
+  }
+
   saveSession();
   playFeedback('capture');
 
@@ -358,36 +545,30 @@ export function markStopwatchLap() {
     card.classList.add('sw-flash');
   }
 
+  updateStopwatchButtons();
   updateDisplayNodes();
   renderStopwatchLaps();
-  updateSyncButtonLabel();
 }
 
 export function resetStopwatchClock() {
-  const hadMarksInCurrentSeries = sw.laps.some(l => l.series === sw.series);
   sw.running = false;
   sw.startedAtEpoch = null;
   sw.accumulatedMs = 0;
   sw.lastMarkElapsedMs = 0;
-  if (hadMarksInCurrentSeries) {
-    sw.series += 1;
-  }
   stopRafLoop();
   releaseWakeLock();
   saveSession();
   updateStopwatchButtons();
   updateDisplayNodes();
-  showToast(
-    hadMarksInCurrentSeries
-      ? `Reloj en cero · listo para Serie ${String(sw.series).padStart(2, '0')} (marcas anteriores guardadas)`
-      : 'Cronómetro reiniciado a 00:00:00.000'
-  );
+  showToast(`Reloj en 00:00:00.000 · Ronda ${sw.round}`);
 }
 
 export function clearStopwatchSession() {
   if (!sw.laps.length && sw.accumulatedMs === 0) return;
-  if (!confirm('¿Borrar todas las marcas de la sesión actual del cronómetro?')) return;
+  if (!confirm('¿Borrar todas las marcas y rondas de la sesión actual del cronómetro?')) return;
+  const keepAuto = sw.autoResetOnMark;
   sw = defaultSession();
+  sw.autoResetOnMark = keepAuto;
   lastDeleted = null;
   stopRafLoop();
   releaseWakeLock();
@@ -398,21 +579,15 @@ export function clearStopwatchSession() {
   showToast('Sesión del cronómetro limpiada');
 }
 
-export function toggleStopwatchRanking() {
-  sw.sortByRanking = !sw.sortByRanking;
-  saveSession();
-  updateStopwatchButtons();
-  renderStopwatchLaps();
-}
-
 function refreshAllNameBadgesInPlace() {
   const dups = getDuplicateBibKeys();
   for (const lap of sw.laps) {
     const nameBox = document.querySelector(`[data-sw-name-box="${CSS.escape(lap.id)}"]`);
     if (!nameBox) continue;
     const matched = findRunnerByBib(lap.bib);
-    const isDup = dups.has(normalizeBibKey(lap.bib));
-    nameBox.innerHTML = buildRunnerDisplayHtml(lap.bib, matched, isDup, lap.synced);
+    const roundNum = Number(lap.round || 1);
+    const isDup = isLapDuplicateInRound(lap, dups);
+    nameBox.innerHTML = buildRunnerDisplayHtml(lap.bib, matched, isDup, lap.synced, roundNum);
     const row = nameBox.closest('.sw-lap-row');
     if (row) row.classList.toggle('sw-lap-dup', isDup);
   }
@@ -433,7 +608,7 @@ function buildTimeSubHtml(lap) {
   if (penSec > 0) {
     return `Base ${formatStopwatchMs(lap.totalMs)} · <span class="sw-pen-tag">+${penSec}s</span>`;
   }
-  return `+${formatStopwatchMs(lap.splitMs)}`;
+  return sw.autoResetOnMark ? 'Tiempo final' : `+${formatStopwatchMs(lap.splitMs)}`;
 }
 
 export function updateStopwatchLapPenalty(lapId, rawPenaltySec) {
@@ -468,7 +643,6 @@ export function addStopwatchLapPenalty(lapId, deltaSec = 5) {
   if (subEl) subEl.innerHTML = buildTimeSubHtml(lap);
   refreshAllNameBadgesInPlace();
   updateSyncButtonLabel();
-  if (sw.sortByRanking) renderStopwatchLaps();
 }
 
 export function deleteStopwatchLap(lapId) {
@@ -504,61 +678,57 @@ export function undoDeleteStopwatchLap() {
 }
 
 /**
- * Sincroniza los tiempos netos del Cronómetro hacia Resultados locales y Google Sheets.
+ * Sincroniza los tiempos del Cronómetro hacia Resultados locales y Google Sheets.
+ * En modo Suma total envía la suma de rondas; en los demás modos envía la mejor ronda de cada dorsal.
  */
 export async function syncStopwatchToSheets({ onAfterSync } = {}) {
-  const candidates = sw.laps
-    .map(lap => ({ lap, runner: findRunnerByBib(lap.bib) }))
-    .filter(item => !!item.runner);
+  const scoringMode = sw.viewMode === 'sum' ? 'sum' : 'best';
+  const { rows } = computeRoundRankings(sw.laps, state.runners, scoringMode);
+  const matchedRows = rows.filter(r => !!r.runner);
 
-  if (!candidates.length) {
+  if (!matchedRows.length) {
     showToast('Asigna al menos un dorsal válido de tu base de datos antes de guardar en Resultados', true);
     return;
   }
 
   const dups = getDuplicateBibKeys();
   if (dups.size > 0) {
-    const dupList = Array.from(dups).map(b => `#${b}`).join(', ');
-    if (!confirm(`Atención: hay dorsales repetidos (${dupList}). Si continúas, se enviará el mejor (menor) tiempo de cada dorsal repetido. ¿Continuar?`)) {
+    const dupList = Array.from(dups)
+      .map(c => {
+        const [r, b] = c.split('::');
+        return `R${r} #${b}`;
+      })
+      .join(', ');
+    if (!confirm(`Hay dorsales repetidos dentro de una misma ronda (${dupList}). Se tomará el menor tiempo en esa ronda. ¿Continuar?`)) {
       return;
     }
   }
 
-  // Por cada dorsal único, conservar el menor tiempo efectivo (base + penalidad)
-  const bestByBib = new Map();
-  for (const item of candidates) {
-    const bib = item.runner.bib;
-    const prev = bestByBib.get(bib);
-    if (!prev || getEffectiveLapMs(item.lap) < getEffectiveLapMs(prev.lap)) {
-      bestByBib.set(bib, item);
-    }
-  }
-
   const entries = [];
-  for (const { lap, runner } of bestByBib.values()) {
-    const effectiveMs = getEffectiveLapMs(lap);
-    const penaltySec = Math.max(0, Number(lap.penaltySec || 0) || 0);
-    const netTime = formatStopwatchMs(effectiveMs);
-    const arrivalTime = captureIsoToPanamaClock(lap.capturedAtIso);
-    const arrivalTs = lap.capturedAtIso || new Date().toISOString();
+  for (const rec of matchedRows) {
+    const chosenMs = scoringMode === 'sum' ? rec.sumMs : rec.bestMs;
+    const netTime = formatStopwatchMs(chosenMs);
+    const arrivalTime = captureIsoToPanamaClock(rec.latestCapturedAt);
+    const arrivalTs = rec.latestCapturedAt || new Date().toISOString();
+    const penaltySec = rec.totalPenaltySec || 0;
 
-    runner.net_time = netTime;
-    runner.penalty_sec = penaltySec;
-    runner.arrival_time = arrivalTime;
-    runner.arrival_timestamp = arrivalTs;
+    rec.runner.net_time = netTime;
+    rec.runner.penalty_sec = penaltySec;
+    rec.runner.arrival_time = arrivalTime;
+    rec.runner.arrival_timestamp = arrivalTs;
 
-    state.pendingLocalEdits[runner.bib] = {
-      ...state.pendingLocalEdits[runner.bib],
+    state.pendingLocalEdits[rec.runner.bib] = {
+      ...state.pendingLocalEdits[rec.runner.bib],
       net_time: netTime,
       penalty_sec: penaltySec,
       arrival_time: arrivalTime,
       arrival_timestamp: arrivalTs,
-      expectedVersion: runner.version || 0,
+      expectedVersion: rec.runner.version || 0,
       updatedAt: Date.now()
     };
 
     entries.push({
-      bib: runner.bib,
+      bib: rec.runner.bib,
       net_time: netTime,
       penalty_sec: penaltySec,
       arrival_time: arrivalTime,
@@ -567,19 +737,19 @@ export async function syncStopwatchToSheets({ onAfterSync } = {}) {
   }
 
   persistRunnersAndConfig();
-
-  // Marcar como sincronizadas localmente
-  for (const { lap } of bestByBib.values()) {
-    lap.synced = true;
+  for (const lap of sw.laps) {
+    if (findRunnerByBib(lap.bib)) lap.synced = true;
   }
   saveSession();
   renderStopwatchLaps();
   updateSyncButtonLabel();
   if (onAfterSync) onAfterSync();
 
+  const modeLabel = scoringMode === 'sum' ? 'Suma de rondas' : 'Mejor ronda';
+
   if (!state.gasUrl) {
     playFeedback('ok');
-    showToast(`✓ ${entries.length} tiempo(s) guardados en Resultados locales (conecta Google Sheets para sincronizar en la nube)`);
+    showToast(`✓ ${entries.length} corredor(es) guardados en Resultados locales (${modeLabel})`);
     return;
   }
 
@@ -587,17 +757,17 @@ export async function syncStopwatchToSheets({ onAfterSync } = {}) {
     const result = await submitOperation(
       'syncStopwatchResults',
       { entries },
-      { description: `Sincronizar ${entries.length} tiempos del cronómetro` }
+      { description: `Sincronizar ${entries.length} tiempos (${modeLabel})` }
     );
     playFeedback('ok');
     if (result && result.queued) {
-      showToast(`✓ ${entries.length} tiempo(s) guardados en Resultados y encolados para Google Sheets`);
+      showToast(`✓ ${entries.length} tiempo(s) guardados (${modeLabel}) y encolados para Google Sheets`);
     } else {
-      showToast(`☁ ${result.updatedCount || entries.length} tiempo(s) sincronizados con Google Sheets y Resultados`);
+      showToast(`☁ ${result.updatedCount || entries.length} corredor(es) sincronizados (${modeLabel})`);
     }
   } catch (err) {
     if (err.serverRejected && err.message && err.message.includes('Acción no reconocida')) {
-      showToast('Actualiza CodigoAppsScript.gs en tu Google Sheet (Nueva versión) para sincronizar tiempos del Cronómetro a la nube. Ya están visibles en Resultados locales.', true);
+      showToast('Actualiza CodigoAppsScript.gs en tu Google Sheet (Nueva versión) para sincronizar a la nube. Ya están en Resultados locales.', true);
     }
   }
 }
@@ -611,49 +781,111 @@ export function renderStopwatchLaps() {
     return;
   }
 
+  const totalRounds = new Set(sw.laps.map(l => Number(l.round || 1))).size;
   if (countEl) {
     const dbInfo = state.runners.length ? `${state.runners.length} corredores en base` : 'sin base cargada';
     countEl.textContent = sw.laps.length
-      ? `${sw.laps.length} marca${sw.laps.length === 1 ? '' : 's'} · ${dbInfo} · guardado en este navegador`
-      : `Guardado automáticamente · ${dbInfo} · presiona Espacio para marcar`;
+      ? `${sw.laps.length} pasada${sw.laps.length === 1 ? '' : 's'} · ${totalRounds} ronda${totalRounds === 1 ? '' : 's'} · ${dbInfo}`
+      : `Guardado automáticamente · ${dbInfo} · presiona Espacio para iniciar/marcar`;
   }
 
   if (!sw.laps.length) {
     list.innerHTML = `
       <div class="empty-state" style="padding:32px 16px;">
-        <div class="display" style="font-size:22px;">Sin marcas todavía</div>
-        <p>Presiona <strong>Enter</strong> (o <strong>Iniciar</strong>) y luego toca <strong>Espacio</strong> cada vez que cruce un corredor.</p>
+        <div class="display" style="font-size:22px;">Sin tiempos en esta carrera todavía</div>
+        <p>Presiona <strong>Espacio</strong> al salir el corredor y <strong>Espacio</strong> al llegar a la meta.</p>
       </div>
     `;
     return;
   }
 
-  const dups = getDuplicateBibKeys();
-  const multipleSeries = new Set(sw.laps.map(l => l.series)).size > 1;
-  const ordered = sw.sortByRanking
-    ? [...sw.laps].sort((a, b) => getEffectiveLapMs(a) - getEffectiveLapMs(b))
-    : sw.laps;
+  // Vista Ranking agrupado por corredor (Mejor ronda o Suma total de rondas)
+  if (sw.viewMode === 'best' || sw.viewMode === 'sum') {
+    const { rounds, rows } = computeRoundRankings(sw.laps, state.runners, sw.viewMode);
+    const isSum = sw.viewMode === 'sum';
 
-  list.innerHTML = ordered
-    .map((lap, idx) => {
-      const badgeNum = sw.sortByRanking
-        ? `${idx + 1}°`
-        : String(lap.num).padStart(2, '0');
+    list.innerHTML = `
+      <div class="table-scroll">
+        <table class="results-table">
+          <thead>
+            <tr>
+              <th>Pos.</th>
+              <th>Dorsal</th>
+              <th>Participante</th>
+              ${rounds.map(r => `<th>R${r}</th>`).join('')}
+              <th>${isSum ? 'Suma Total' : 'Mejor Ronda'}</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${rows
+              .map((rec, idx) => {
+                const pos = idx + 1;
+                const medalClass = pos <= 3 ? ' medal-' + pos : '';
+                const name = rec.runner
+                  ? fullName(rec.runner) || '(Sin nombre)'
+                  : (rec.bib ? '(No encontrado en base)' : '(Sin dorsal)');
+                const catTag = rec.runner && rec.runner.age_group
+                  ? ` <span style="font-size:11px; color:var(--text-muted);">· ${escapeHtml(rec.runner.age_group)}</span>`
+                  : '';
+                const finalMs = isSum ? rec.sumMs : rec.bestMs;
+                return `
+                  <tr>
+                    <td class="pos${medalClass}">${pos}</td>
+                    <td class="mono">${escapeHtml(rec.bib || '—')}</td>
+                    <td>${escapeHtml(name)}${catTag}</td>
+                    ${rounds
+                      .map(r => {
+                        const ms = rec.byRound[r];
+                        const pen = rec.penByRound[r] || 0;
+                        if (ms === undefined) return `<td class="mono" style="color:var(--text-dim);">—</td>`;
+                        const penTag = pen > 0 ? ` <span class="sw-pen-tag">+${pen}s</span>` : '';
+                        return `<td class="mono">${formatStopwatchMs(ms)}${penTag}</td>`;
+                      })
+                      .join('')}
+                    <td class="time">${formatStopwatchMs(finalMs)}</td>
+                  </tr>
+                `;
+              })
+              .join('')}
+          </tbody>
+        </table>
+      </div>
+    `;
+    return;
+  }
+
+  // Vista Captura (lista editable pasada por pasada)
+  const dups = getDuplicateBibKeys();
+  const visibleLaps = sw.roundFilter === 'all'
+    ? sw.laps
+    : sw.laps.filter(l => Number(l.round || 1) === Number(sw.roundFilter));
+
+  if (!visibleLaps.length) {
+    list.innerHTML = `
+      <div class="empty-state" style="padding:28px 16px;">
+        <div class="display" style="font-size:20px;">Sin marcas en Ronda ${escapeHtml(sw.roundFilter)}</div>
+        <p>Inicia una pasada con <strong>Espacio</strong> o cambia el filtro a "Todas las rondas".</p>
+      </div>
+    `;
+    return;
+  }
+
+  list.innerHTML = visibleLaps
+    .map(lap => {
+      const roundNum = Number(lap.round || 1);
+      const badgeNum = String(lap.num).padStart(2, '0');
       const bibVal = lap.bib || '';
       const penSec = Math.max(0, Number(lap.penaltySec || 0) || 0);
       const effectiveMs = getEffectiveLapMs(lap);
       const matched = findRunnerByBib(bibVal);
-      const isDup = dups.has(normalizeBibKey(bibVal));
+      const isDup = isLapDuplicateInRound(lap, dups);
       const safeId = escapeHtml(lap.id);
-      const seriesTag = multipleSeries
-        ? `<span class="sw-series-tag">S${String(lap.series).padStart(2, '0')}</span>`
-        : '';
 
       return `
         <div class="sw-lap-row ${isDup ? 'sw-lap-dup' : ''}">
-          <div class="sw-lap-num ${sw.sortByRanking && idx < 3 ? 'sw-medal-' + (idx + 1) : ''}">${badgeNum}</div>
+          <div class="sw-lap-num">${badgeNum}</div>
           <div class="sw-lap-bib-wrap">
-            ${seriesTag}
+            <span class="sw-series-tag">R${roundNum}</span>
             <input
               type="text"
               inputmode="numeric"
@@ -666,7 +898,7 @@ export function renderStopwatchLaps() {
           </div>
           <div class="sw-lap-center">
             <div class="sw-runner-name-box" data-sw-name-box="${safeId}">
-              ${buildRunnerDisplayHtml(bibVal, matched, isDup, lap.synced)}
+              ${buildRunnerDisplayHtml(bibVal, matched, isDup, lap.synced, roundNum)}
             </div>
             <div class="sw-lap-meta">
               <span>${escapeHtml(formatCaptureMeta(lap.capturedAtIso))}</span>
@@ -707,44 +939,52 @@ export function exportStopwatchExcel() {
     return;
   }
 
-  const byOrder = [...sw.laps].reverse();
-  const byRanking = [...sw.laps].sort((a, b) => getEffectiveLapMs(a) - getEffectiveLapMs(b));
+  const mode = sw.viewMode === 'sum' ? 'sum' : 'best';
+  const { rounds, rows } = computeRoundRankings(sw.laps, state.runners, mode);
 
-  const mapRow = (lap, idx, isRanking) => {
+  const summaryRows = rows.map((rec, idx) => {
+    const out = {
+      'Posición': idx + 1,
+      'Dorsal': rec.bib || '',
+      'Nombre': rec.runner ? fullName(rec.runner) : '',
+      'Categoría': rec.runner ? (rec.runner.age_group || '') : '',
+      'Género': rec.runner ? (rec.runner.gender || '') : '',
+      'Equipo': rec.runner ? (rec.runner.team || '') : ''
+    };
+    for (const r of rounds) {
+      out[`Ronda ${r}`] = rec.byRound[r] !== undefined ? formatStopwatchMs(rec.byRound[r]) : '';
+    }
+    out['Rondas Completadas'] = rec.roundsCount;
+    out['Penalidad Total (s)'] = rec.totalPenaltySec;
+    out['Mejor Ronda'] = formatStopwatchMs(rec.bestMs);
+    out['Suma Total'] = formatStopwatchMs(rec.sumMs);
+    return out;
+  });
+
+  const detailRows = [...sw.laps].reverse().map((lap, idx) => {
     const matched = findRunnerByBib(lap.bib);
     const penSec = Math.max(0, Number(lap.penaltySec || 0) || 0);
     return {
-      [isRanking ? 'Posición' : '#']: idx + 1,
-      'Serie': `Serie ${String(lap.series).padStart(2, '0')}`,
+      '#': idx + 1,
+      'Ronda': `Ronda ${Number(lap.round || 1)}`,
       'Dorsal': matched ? matched.bib : (lap.bib || ''),
       'Nombre': matched ? fullName(matched) : '',
-      'Heat / Prueba': matched ? (matched.item || '') : '',
       'Categoría': matched ? (matched.age_group || '') : '',
       'Género': matched ? (matched.gender || '') : '',
-      'Equipo': matched ? (matched.team || '') : '',
       'Tiempo Base': formatStopwatchMs(lap.totalMs),
       'Penalidad (s)': penSec,
       'Tiempo Final': formatStopwatchMs(getEffectiveLapMs(lap)),
-      'Parcial (+dif)': formatStopwatchMs(lap.splitMs),
       'Hora de captura': formatCaptureMeta(lap.capturedAtIso)
     };
-  };
+  });
 
   const wb = window.XLSX.utils.book_new();
-  window.XLSX.utils.book_append_sheet(
-    wb,
-    window.XLSX.utils.json_to_sheet(byRanking.map((l, i) => mapRow(l, i, true))),
-    'Ranking_Tiempos'
-  );
-  window.XLSX.utils.book_append_sheet(
-    wb,
-    window.XLSX.utils.json_to_sheet(byOrder.map((l, i) => mapRow(l, i, false))),
-    'Orden_Captura'
-  );
+  window.XLSX.utils.book_append_sheet(wb, window.XLSX.utils.json_to_sheet(summaryRows), 'Resumen_Rondas');
+  window.XLSX.utils.book_append_sheet(wb, window.XLSX.utils.json_to_sheet(detailRows), 'Detalle_Pasadas');
 
   const raceTitle = (state.raceConfig.raceName || 'Cronometro').replace(/[^a-zA-Z0-9_-]/g, '_');
-  window.XLSX.writeFile(wb, `Cronometro_${raceTitle}_${new Date().toISOString().slice(0, 10)}.xlsx`);
-  showToast(`Excel del cronómetro exportado (${sw.laps.length} marcas)`);
+  window.XLSX.writeFile(wb, `Rondas_${raceTitle}_${new Date().toISOString().slice(0, 10)}.xlsx`);
+  showToast(`Excel exportado (${rows.length} corredores · ${rounds.length} rondas)`);
 }
 
 export function exportStopwatchPdf() {
@@ -757,12 +997,16 @@ export function exportStopwatchPdf() {
     return;
   }
 
+  const mode = sw.viewMode === 'sum' ? 'sum' : 'best';
+  const isSum = mode === 'sum';
+  const { rounds, rows } = computeRoundRankings(sw.laps, state.runners, mode);
+
   const { jsPDF } = window.jspdf;
   const doc = new jsPDF({ unit: 'pt', format: 'letter' });
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
-  const marginX = 44;
-  let y = 52;
+  const marginX = 40;
+  let y = 50;
 
   if (state.appLogoBase64) {
     try {
@@ -770,63 +1014,80 @@ export function exportStopwatchPdf() {
       const scale = Math.min(115 / props.width, 44 / props.height, 1);
       const w = props.width * scale;
       const h = props.height * scale;
-      doc.addImage(state.appLogoBase64, props.fileType, pageWidth - marginX - w, 36, w, h);
+      doc.addImage(state.appLogoBase64, props.fileType, pageWidth - marginX - w, 34, w, h);
     } catch (_) {}
   }
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(18);
-  doc.text(state.raceConfig.raceName || 'Resultados de Cronómetro', marginX, y);
+  doc.setFontSize(17);
+  doc.text(state.raceConfig.raceName || 'Resultados por Rondas', marginX, y);
   y += 18;
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(10);
   doc.setTextColor(95);
-  doc.text(`Ranking por menor tiempo · Generado: ${new Date().toLocaleString('es-PA')}`, marginX, y);
+  doc.text(
+    `Clasificación por ${isSum ? 'Suma Total de Rondas' : 'Mejor Ronda'} (${rounds.length} ronda${rounds.length === 1 ? '' : 's'}) · Generado: ${new Date().toLocaleString('es-PA')}`,
+    marginX,
+    y
+  );
   y += 22;
   doc.setTextColor(0);
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(10);
+  doc.setFontSize(9.5);
   doc.text('Pos.', marginX, y);
-  doc.text('Dorsal', marginX + 34, y);
-  doc.text('Participante', marginX + 86, y);
-  doc.text('Tiempo', pageWidth - marginX, y, { align: 'right' });
+  doc.text('Dorsal', marginX + 30, y);
+  doc.text('Participante y rondas', marginX + 76, y);
+  doc.text(isSum ? 'Suma Total' : 'Mejor Tiempo', pageWidth - marginX, y, { align: 'right' });
   y += 6;
   doc.setDrawColor(190);
   doc.line(marginX, y, pageWidth - marginX, y);
   y += 16;
 
-  const ranked = [...sw.laps].sort((a, b) => getEffectiveLapMs(a) - getEffectiveLapMs(b));
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(10.5);
+  doc.setFontSize(10);
 
-  ranked.forEach((lap, idx) => {
-    if (y > pageHeight - 44) {
+  rows.forEach((rec, idx) => {
+    if (y > pageHeight - 48) {
       doc.addPage();
-      y = 52;
+      y = 50;
     }
-    const matched = findRunnerByBib(lap.bib);
-    const penSec = Math.max(0, Number(lap.penaltySec || 0) || 0);
-    const penNote = penSec > 0 ? ` (+${penSec}s pen.)` : '';
-    const bibCol = matched ? `#${matched.bib}` : (lap.bib ? `#${lap.bib}` : '—');
-    const nameCol = matched
-      ? `${fullName(matched) || '(Sin nombre)'}${matched.age_group ? ' · ' + matched.age_group : ''}${penNote}`
-      : `${lap.bib ? '(No encontrado en base)' : `Marca ${String(lap.num).padStart(2, '0')}`}${penNote}`;
+    const name = rec.runner
+      ? fullName(rec.runner) || '(Sin nombre)'
+      : (rec.bib ? '(No en base)' : '(Sin dorsal)');
+    const roundsLine = rounds
+      .filter(r => rec.byRound[r] !== undefined)
+      .map(r => {
+        const pen = rec.penByRound[r] || 0;
+        return `R${r}: ${formatStopwatchMs(rec.byRound[r])}${pen > 0 ? ` (+${pen}s)` : ''}`;
+      })
+      .join('  |  ');
 
     doc.setFont('helvetica', 'bold');
     doc.text(`${idx + 1}°`, marginX, y);
     doc.setFont('helvetica', 'normal');
-    doc.text(bibCol, marginX + 34, y);
-    doc.text(nameCol.slice(0, 54), marginX + 86, y);
+    doc.text(rec.bib ? `#${rec.bib}` : '—', marginX + 30, y);
+    doc.text(name.slice(0, 48), marginX + 76, y);
     doc.setFont('helvetica', 'bold');
-    doc.text(formatStopwatchMs(getEffectiveLapMs(lap)), pageWidth - marginX, y, { align: 'right' });
+    doc.text(formatStopwatchMs(isSum ? rec.sumMs : rec.bestMs), pageWidth - marginX, y, { align: 'right' });
     doc.setFont('helvetica', 'normal');
-    y += 18;
+    y += 13;
+
+    if (roundsLine) {
+      doc.setFontSize(8.5);
+      doc.setTextColor(100);
+      doc.text(roundsLine.slice(0, 92), marginX + 76, y);
+      doc.setTextColor(0);
+      doc.setFontSize(10);
+      y += 14;
+    } else {
+      y += 6;
+    }
   });
 
   const raceTitle = (state.raceConfig.raceName || 'Cronometro').replace(/[^a-zA-Z0-9_-]/g, '_');
-  doc.save(`Cronometro_Ranking_${raceTitle}_${new Date().toISOString().slice(0, 10)}.pdf`);
-  showToast('PDF del cronómetro descargado');
+  doc.save(`Rondas_Ranking_${raceTitle}_${new Date().toISOString().slice(0, 10)}.pdf`);
+  showToast('PDF de rondas descargado');
 }
 
 export function renderStopwatchView() {

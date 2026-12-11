@@ -139,27 +139,37 @@
       </div>
     </section>
 
-    <!-- CRONÓMETRO (captura rápida con barra espaciadora) -->
+    <!-- CRONÓMETRO (captura rápida con barra espaciadora y rondas) -->
     <section class="view" id="view-cronometro">
       <div class="panel sw-hero" id="sw-hero-card">
         <div class="sw-eyebrow">
-          <span>CRONÓMETRO DE CARRERA</span>
-          <span class="sw-series-pill mono" id="sw-series-badge">SERIE 01</span>
+          <span>CRONÓMETRO POR RONDAS</span>
+          <div class="sw-round-nav">
+            <button type="button" class="btn btn-sm btn-ghost sw-round-step" id="btn-sw-prev-round" title="Ronda anterior">‹</button>
+            <span class="sw-series-pill mono" id="sw-series-badge">RONDA 01</span>
+            <button type="button" class="btn btn-sm btn-primary sw-round-next" id="btn-sw-next-round">＋ Siguiente ronda</button>
+          </div>
         </div>
         <div class="sw-main-time" id="sw-main-display">00:00:00.000</div>
         <div class="sw-sub-split">
-          <span class="sw-lap-tag" id="sw-current-lap-label">Marca 01</span>
+          <span class="sw-lap-tag" id="sw-current-lap-label">Ronda 1 · Pasada 01</span>
           <span class="sw-lap-clock" id="sw-current-lap-time">00:00:00.000</span>
         </div>
         <div class="sw-controls">
           <button type="button" class="btn btn-primary" id="btn-sw-toggle">▶ Iniciar</button>
-          <button type="button" class="btn sw-btn-mark" id="btn-sw-mark">🏁 Marcar tiempo</button>
+          <button type="button" class="btn sw-btn-mark" id="btn-sw-mark">🏁 Finalizar pasada</button>
           <button type="button" class="btn" id="btn-sw-reset">↺ Reiniciar reloj</button>
         </div>
+        <div class="sw-mode-toggle">
+          <label style="display:inline-flex; align-items:center; gap:8px; cursor:pointer;">
+            <input type="checkbox" id="chk-sw-auto-reset" checked style="width:16px; height:16px; cursor:pointer;">
+            <span>⚡ Modo 1 a 1 (al terminar la pasada, pone el reloj en cero automático para el siguiente)</span>
+          </label>
+        </div>
         <div class="sw-shortcuts">
-          <span><kbd>Espacio</kbd> Marcar tiempo</span>
+          <span><kbd>Espacio</kbd> Iniciar / Finalizar pasada</span>
           <span><kbd>Enter</kbd> Iniciar / Pausar</span>
-          <span><kbd>R</kbd> Siguiente serie (reloj en cero)</span>
+          <span><kbd>R</kbd> Reloj en cero</span>
         </div>
       </div>
 
@@ -167,12 +177,19 @@
         <div class="sw-session-header">
           <div>
             <h2>Sesión actual</h2>
-            <p class="search-hint" id="sw-session-count" style="margin-top:0;">Guardado automáticamente en este navegador · presiona Espacio para marcar</p>
+            <p class="search-hint" id="sw-session-count" style="margin-top:0;">Guardado automáticamente · presiona Espacio para iniciar/marcar</p>
           </div>
           <div class="sw-session-actions">
+            <select id="sw-round-filter" class="btn btn-sm" style="cursor:pointer;">
+              <option value="all">Todas las rondas</option>
+            </select>
+            <select id="sw-view-mode" class="btn btn-sm" style="cursor:pointer;">
+              <option value="capture">🕒 Captura (pasadas)</option>
+              <option value="best">🏆 Ranking · Mejor ronda</option>
+              <option value="sum">∑ Ranking · Suma total</option>
+            </select>
             <button type="button" class="btn btn-sm btn-green" id="btn-sw-sync">☁ Guardar en Resultados</button>
             <button type="button" class="btn btn-sm btn-ghost" id="btn-sw-undo" style="display:none;">↩ Deshacer borrado</button>
-            <button type="button" class="btn btn-sm btn-ghost" id="btn-sw-sort">🏆 Ver ranking</button>
             <button type="button" class="btn btn-sm btn-ghost" id="btn-sw-export-excel">📊 Excel</button>
             <button type="button" class="btn btn-sm btn-primary" id="btn-sw-export-pdf">📄 PDF</button>
             <button type="button" class="btn btn-sm btn-red" id="btn-sw-clear">🗑 Limpiar</button>

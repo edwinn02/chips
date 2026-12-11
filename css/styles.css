@@ -1798,13 +1798,41 @@ main {
 .sw-eyebrow {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
   font-size: 11.5px;
   font-weight: 800;
   letter-spacing: .16em;
   text-transform: uppercase;
   color: var(--text-muted);
   margin-bottom: 12px;
+}
+
+.sw-round-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sw-round-step {
+  padding: 4px 10px;
+  font-size: 15px;
+  line-height: 1;
+}
+
+.sw-round-next {
+  padding: 5px 12px;
+  font-size: 12px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.sw-mode-toggle {
+  margin-top: 14px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-muted);
 }
 
 .sw-series-pill {

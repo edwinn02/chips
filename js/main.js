@@ -62,7 +62,11 @@ import {
   markStopwatchLap,
   resetStopwatchClock,
   clearStopwatchSession,
-  toggleStopwatchRanking,
+  setStopwatchAutoReset,
+  setStopwatchViewMode,
+  setStopwatchRoundFilter,
+  nextStopwatchRound,
+  prevStopwatchRound,
   updateStopwatchLapBib,
   updateStopwatchLapPenalty,
   addStopwatchLapPenalty,
@@ -435,6 +439,26 @@ document.addEventListener('DOMContentLoaded', () => {
     e.currentTarget.blur();
     resetStopwatchClock();
   });
+  document.getElementById('btn-sw-next-round').addEventListener('click', e => {
+    e.currentTarget.blur();
+    nextStopwatchRound();
+  });
+  document.getElementById('btn-sw-prev-round').addEventListener('click', e => {
+    e.currentTarget.blur();
+    prevStopwatchRound();
+  });
+  document.getElementById('chk-sw-auto-reset').addEventListener('change', e => {
+    e.currentTarget.blur();
+    setStopwatchAutoReset(e.target.checked);
+  });
+  document.getElementById('sw-view-mode').addEventListener('change', e => {
+    e.currentTarget.blur();
+    setStopwatchViewMode(e.target.value);
+  });
+  document.getElementById('sw-round-filter').addEventListener('change', e => {
+    e.currentTarget.blur();
+    setStopwatchRoundFilter(e.target.value);
+  });
   document.getElementById('btn-sw-sync').addEventListener('click', e => {
     e.currentTarget.blur();
     syncStopwatchToSheets({
@@ -448,10 +472,6 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('btn-sw-undo').addEventListener('click', e => {
     e.currentTarget.blur();
     undoDeleteStopwatchLap();
-  });
-  document.getElementById('btn-sw-sort').addEventListener('click', e => {
-    e.currentTarget.blur();
-    toggleStopwatchRanking();
   });
   document.getElementById('btn-sw-export-excel').addEventListener('click', exportStopwatchExcel);
   document.getElementById('btn-sw-export-pdf').addEventListener('click', exportStopwatchPdf);

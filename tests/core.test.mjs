@@ -23,7 +23,13 @@ import {
   computeResults
 } from '../js/timing.js';
 import { buildHeaderMap, validateImportRows } from '../js/importer.js';
-import { formatStopwatchMs, getEffectiveLapMs, findRunnerByBib, getDuplicateBibKeys } from '../js/ui/cronometro.js';
+import {
+  formatStopwatchMs,
+  getEffectiveLapMs,
+  findRunnerByBib,
+  getDuplicateBibKeys,
+  computeRoundRankings
+} from '../js/ui/cronometro.js';
 import { runnersCacheKeyFor, configCacheKeyFor, revCacheKeyFor } from '../js/state.js';
 
 test('escapeHtml protege contra XSS y comillas en nombres', () => {
@@ -152,14 +158,35 @@ test('formatStopwatchMs y findRunnerByBib resuelven dorsales exactos y con ceros
   assert.equal(findRunnerByBib('007', sample)?.name, 'María');
   assert.equal(findRunnerByBib('999', sample), null);
 
-  const dups = getDuplicateBibKeys([{ bib: '15' }, { bib: '015' }, { bib: '7' }]);
-  assert.equal(dups.has('15'), true);
-  assert.equal(dups.has('7'), false);
+  // Mismo dorsal en distinta ronda (R1 y R2) NO es duplicado; repetido en la misma ronda sí lo es
+  const dups = getDuplicateBibKeys([
+    { bib: '15', round: 1 },
+    { bib: '015', round: 1 },
+    { bib: '15', round: 2 },
+    { bib: '7', round: 1 }
+  ]);
+  assert.equal(dups.has('1::15'), true);
+  assert.equal(dups.has('2::15'), false);
+  assert.equal(dups.has('1::7'), false);
 
   assert.equal(getEffectiveLapMs({ totalMs: 74285, penaltySec: 0 }), 74285);
   assert.equal(getEffectiveLapMs({ totalMs: 74285, penaltySec: 10 }), 84285);
   assert.equal(getEffectiveLapMs({ totalMs: 74285, penaltySec: 2.5 }), 76785);
   assert.equal(getElapsedMs({ item: '5K', arrival_time: '07:01:00.00', penalty_sec: 15 }, { '5K': '07:00:00.00' }), 75000);
+
+  // Ranking por rondas: Mejor ronda vs Suma total
+  const multiLaps = [
+    { id: '1', bib: '15', round: 1, totalMs: 65000, penaltySec: 0 },
+    { id: '2', bib: '15', round: 2, totalMs: 55000, penaltySec: 0 }, // mejor=55s, suma=120s
+    { id: '3', bib: '7', round: 1, totalMs: 58000, penaltySec: 0 },
+    { id: '4', bib: '7', round: 2, totalMs: 59000, penaltySec: 0 }   // mejor=58s, suma=117s
+  ];
+  const byBest = computeRoundRankings(multiLaps, sample, 'best');
+  assert.deepEqual(byBest.rounds, [1, 2]);
+  assert.equal(byBest.rows[0].bib, '015'); // #15 gana por mejor ronda (55s < 58s)
+
+  const bySum = computeRoundRankings(multiLaps, sample, 'sum');
+  assert.equal(bySum.rows[0].bib, '7');    // #7 gana por suma total (117s < 120s)
 });
 
 test('Claves de caché multi-carrera conservan compatibilidad con default y aíslan carreras nuevas', () => {
