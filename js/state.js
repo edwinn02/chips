@@ -27,6 +27,7 @@ export function normalizeRunner(r) {
     arrival_time: sanitizeTime(r.arrival_time),
     arrival_timestamp: r.arrival_timestamp || '',
     net_time: sanitizeTime(r.net_time),
+    penalty_sec: Math.max(0, Number(r.penalty_sec || 0) || 0),
     version: Number(r.version || 0)
   };
 }

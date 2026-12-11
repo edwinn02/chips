@@ -2069,6 +2069,60 @@ main {
   background: rgba(196, 34, 33, .04);
 }
 
+.sw-pen-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.sw-pen-input {
+  width: 66px;
+  background: #ffffff;
+  border: 1.5px solid #cfdbe2;
+  color: #b21f1e;
+  font-size: 13.5px;
+  font-weight: 700;
+  padding: 7px 6px;
+  border-radius: 10px;
+  text-align: center;
+}
+
+.sw-pen-input::placeholder {
+  color: #94a3ad;
+  font-weight: 500;
+}
+
+.sw-pen-input:focus {
+  outline: none;
+  border-color: #c42221;
+  box-shadow: 0 0 0 3px rgba(196, 34, 33, .1);
+}
+
+.sw-pen-btn {
+  padding: 6px 9px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #b21f1e;
+  border-color: rgba(196, 34, 33, .28);
+  background: rgba(196, 34, 33, .06);
+}
+
+.sw-pen-btn:hover {
+  background: rgba(196, 34, 33, .14);
+}
+
+.sw-pen-tag {
+  display: inline-block;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+  font-weight: 700;
+  color: #b21f1e;
+  background: rgba(196, 34, 33, .1);
+  padding: 1px 6px;
+  border-radius: 999px;
+}
+
 /* ---------- Multi-carrera: selector en header y panel en Configuración ---------- */
 .race-switcher {
   display: inline-flex;

@@ -32,6 +32,7 @@ function buildResultRow(entry, idx, heatStartTimes) {
     'Absoluto': entry.isOverall ? 'Sí' : '',
     'Hora Salida': heatStart,
     'Hora Llegada': entry.r.arrival_time || '',
+    'Penalidad (s)': Math.max(0, Number(entry.r.penalty_sec || 0) || 0),
     'Tiempo Neto': msToClock(entry.elapsedMs, true)
   };
 }
@@ -241,13 +242,15 @@ export function exportPodiumPdf() {
       const posLabel = `${idx + 1}°`;
       const nameStr = fullName(entry.r) || '(sin nombre)';
       const teamStr = entry.r.team ? ` · ${entry.r.team}` : '';
+      const penSec = Math.max(0, Number(entry.r.penalty_sec || 0) || 0);
+      const penStr = penSec > 0 ? ` (+${penSec}s)` : '';
       const timeStr = msToClock(entry.elapsedMs, true);
 
       doc.setFont('helvetica', 'bold');
       doc.text(posLabel, marginX, y);
       doc.setFont('helvetica', 'normal');
       doc.text(`#${entry.r.bib}`, marginX + 28, y);
-      doc.text(`${nameStr}${teamStr}`.slice(0, 56), marginX + 82, y);
+      doc.text(`${nameStr}${teamStr}${penStr}`.slice(0, 56), marginX + 82, y);
       doc.setFont('helvetica', 'bold');
       doc.text(timeStr, pageWidth - marginX, y, { align: 'right' });
       doc.setFont('helvetica', 'normal');

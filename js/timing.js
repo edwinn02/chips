@@ -133,7 +133,7 @@ function findHeatStart(item, heatStartTimes) {
 export function getElapsedMs(runner, heatStartTimes) {
   if (!runner) return null;
 
-  // Prioridad 1: tiempo neto directo registrado desde el Cronómetro (ideal para salidas por pareja)
+  // Prioridad 1: tiempo neto directo del Cronómetro (ya incluye cualquier penalidad aplicada)
   if (runner.net_time) {
     const netMs = timeStrToMs(runner.net_time);
     if (netMs !== null && netMs >= 0) return netMs;
@@ -156,7 +156,8 @@ export function getElapsedMs(runner, heatStartTimes) {
       return diff;
     }
   }
-  return diff;
+  const penSec = Math.max(0, Number(runner.penalty_sec || 0) || 0);
+  return diff + Math.round(penSec * 1000);
 }
 
 export function getElapsedSeconds(runner, heatStartTimes) {

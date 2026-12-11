@@ -96,6 +96,10 @@ export function renderResults() {
                 const overallTag = entry.isOverall
                   ? ' <span style="font-size:10px; color:var(--text-dim);">(Absoluto)</span>'
                   : '';
+                const penSec = Math.max(0, Number(entry.r.penalty_sec || 0) || 0);
+                const penTag = penSec > 0
+                  ? ` <span class="sw-pen-tag">+${penSec}s</span>`
+                  : '';
                 return `
                   <tr>
                     <td class="pos${medalClass}">${pos}</td>
@@ -104,7 +108,7 @@ export function renderResults() {
                     <td class="mono">${escapeHtml(entry.r.item || '—')}</td>
                     <td>${escapeHtml(entry.r.age_group || '—')}</td>
                     <td>${escapeHtml(entry.r.gender || '—')}</td>
-                    <td class="time">${msToClock(entry.elapsedMs, true)}</td>
+                    <td class="time">${msToClock(entry.elapsedMs, true)}${penTag}</td>
                   </tr>
                 `;
               })

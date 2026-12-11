@@ -31,6 +31,7 @@ function migrateLap(raw) {
     lap.bib = lap.label ? String(lap.label).trim() : '';
   }
   if (lap.synced === undefined) lap.synced = false;
+  if (lap.penaltySec === undefined) lap.penaltySec = 0;
   return lap;
 }
 
@@ -119,6 +120,12 @@ export function formatStopwatchMs(totalMs) {
     '.' +
     String(ms).padStart(3, '0')
   );
+}
+
+export function getEffectiveLapMs(lap) {
+  const base = Math.max(0, Math.floor((lap && lap.totalMs) || 0));
+  const penSec = Math.max(0, Number((lap && lap.penaltySec) || 0) || 0);
+  return base + Math.round(penSec * 1000);
 }
 
 export function getStopwatchElapsedMs(nowEpoch = Date.now()) {
@@ -336,6 +343,7 @@ export function markStopwatchLap() {
     splitMs,
     capturedAtIso: new Date(nowEpoch).toISOString(),
     bib: '',
+    penaltySec: 0,
     synced: false
   };
 
@@ -420,6 +428,49 @@ export function updateStopwatchLapBib(lapId, newBib) {
   updateSyncButtonLabel();
 }
 
+function buildTimeSubHtml(lap) {
+  const penSec = Math.max(0, Number(lap.penaltySec || 0) || 0);
+  if (penSec > 0) {
+    return `Base ${formatStopwatchMs(lap.totalMs)} · <span class="sw-pen-tag">+${penSec}s</span>`;
+  }
+  return `+${formatStopwatchMs(lap.splitMs)}`;
+}
+
+export function updateStopwatchLapPenalty(lapId, rawPenaltySec) {
+  const lap = sw.laps.find(l => l.id === lapId);
+  if (!lap) return;
+  const parsed = Number(rawPenaltySec);
+  lap.penaltySec = !isNaN(parsed) && parsed > 0 ? Math.round(parsed * 100) / 100 : 0;
+  lap.synced = false;
+  saveSession();
+
+  const totalEl = document.querySelector(`[data-sw-total-id="${CSS.escape(lapId)}"]`);
+  const subEl = document.querySelector(`[data-sw-sub-id="${CSS.escape(lapId)}"]`);
+  if (totalEl) totalEl.textContent = formatStopwatchMs(getEffectiveLapMs(lap));
+  if (subEl) subEl.innerHTML = buildTimeSubHtml(lap);
+  refreshAllNameBadgesInPlace();
+  updateSyncButtonLabel();
+}
+
+export function addStopwatchLapPenalty(lapId, deltaSec = 5) {
+  const lap = sw.laps.find(l => l.id === lapId);
+  if (!lap) return;
+  const next = Math.max(0, (Number(lap.penaltySec || 0) || 0) + Number(deltaSec || 0));
+  lap.penaltySec = Math.round(next * 100) / 100;
+  lap.synced = false;
+  saveSession();
+
+  const input = document.querySelector(`input[data-sw-pen-id="${CSS.escape(lapId)}"]`);
+  if (input) input.value = lap.penaltySec > 0 ? String(lap.penaltySec) : '';
+  const totalEl = document.querySelector(`[data-sw-total-id="${CSS.escape(lapId)}"]`);
+  const subEl = document.querySelector(`[data-sw-sub-id="${CSS.escape(lapId)}"]`);
+  if (totalEl) totalEl.textContent = formatStopwatchMs(getEffectiveLapMs(lap));
+  if (subEl) subEl.innerHTML = buildTimeSubHtml(lap);
+  refreshAllNameBadgesInPlace();
+  updateSyncButtonLabel();
+  if (sw.sortByRanking) renderStopwatchLaps();
+}
+
 export function deleteStopwatchLap(lapId) {
   const index = sw.laps.findIndex(l => l.id === lapId);
   if (index < 0) return;
@@ -473,29 +524,33 @@ export async function syncStopwatchToSheets({ onAfterSync } = {}) {
     }
   }
 
-  // Por cada dorsal único, conservar el menor tiempo (en caso de duplicados)
+  // Por cada dorsal único, conservar el menor tiempo efectivo (base + penalidad)
   const bestByBib = new Map();
   for (const item of candidates) {
     const bib = item.runner.bib;
     const prev = bestByBib.get(bib);
-    if (!prev || item.lap.totalMs < prev.lap.totalMs) {
+    if (!prev || getEffectiveLapMs(item.lap) < getEffectiveLapMs(prev.lap)) {
       bestByBib.set(bib, item);
     }
   }
 
   const entries = [];
   for (const { lap, runner } of bestByBib.values()) {
-    const netTime = formatStopwatchMs(lap.totalMs);
+    const effectiveMs = getEffectiveLapMs(lap);
+    const penaltySec = Math.max(0, Number(lap.penaltySec || 0) || 0);
+    const netTime = formatStopwatchMs(effectiveMs);
     const arrivalTime = captureIsoToPanamaClock(lap.capturedAtIso);
     const arrivalTs = lap.capturedAtIso || new Date().toISOString();
 
     runner.net_time = netTime;
+    runner.penalty_sec = penaltySec;
     runner.arrival_time = arrivalTime;
     runner.arrival_timestamp = arrivalTs;
 
     state.pendingLocalEdits[runner.bib] = {
       ...state.pendingLocalEdits[runner.bib],
       net_time: netTime,
+      penalty_sec: penaltySec,
       arrival_time: arrivalTime,
       arrival_timestamp: arrivalTs,
       expectedVersion: runner.version || 0,
@@ -505,6 +560,7 @@ export async function syncStopwatchToSheets({ onAfterSync } = {}) {
     entries.push({
       bib: runner.bib,
       net_time: netTime,
+      penalty_sec: penaltySec,
       arrival_time: arrivalTime,
       arrival_timestamp: arrivalTs
     });
@@ -575,7 +631,7 @@ export function renderStopwatchLaps() {
   const dups = getDuplicateBibKeys();
   const multipleSeries = new Set(sw.laps.map(l => l.series)).size > 1;
   const ordered = sw.sortByRanking
-    ? [...sw.laps].sort((a, b) => a.totalMs - b.totalMs)
+    ? [...sw.laps].sort((a, b) => getEffectiveLapMs(a) - getEffectiveLapMs(b))
     : sw.laps;
 
   list.innerHTML = ordered
@@ -584,6 +640,8 @@ export function renderStopwatchLaps() {
         ? `${idx + 1}°`
         : String(lap.num).padStart(2, '0');
       const bibVal = lap.bib || '';
+      const penSec = Math.max(0, Number(lap.penaltySec || 0) || 0);
+      const effectiveMs = getEffectiveLapMs(lap);
       const matched = findRunnerByBib(bibVal);
       const isDup = dups.has(normalizeBibKey(bibVal));
       const safeId = escapeHtml(lap.id);
@@ -614,9 +672,23 @@ export function renderStopwatchLaps() {
               <span>${escapeHtml(formatCaptureMeta(lap.capturedAtIso))}</span>
             </div>
           </div>
+          <div class="sw-pen-wrap" title="Penalidad en segundos">
+            <input
+              type="number"
+              min="0"
+              step="1"
+              inputmode="decimal"
+              class="sw-pen-input mono"
+              data-sw-pen-id="${safeId}"
+              value="${penSec > 0 ? escapeHtml(String(penSec)) : ''}"
+              placeholder="+0s"
+              aria-label="Segundos de penalidad"
+            >
+            <button type="button" class="btn btn-sm btn-ghost sw-pen-btn" data-action="sw-add-penalty" data-lap-id="${safeId}" data-delta="5" title="Sumar 5 segundos">+5s</button>
+          </div>
           <div class="sw-lap-times">
-            <div class="sw-lap-total mono">${formatStopwatchMs(lap.totalMs)}</div>
-            <div class="sw-lap-split mono">+${formatStopwatchMs(lap.splitMs)}</div>
+            <div class="sw-lap-total mono" data-sw-total-id="${safeId}">${formatStopwatchMs(effectiveMs)}</div>
+            <div class="sw-lap-split mono" data-sw-sub-id="${safeId}">${buildTimeSubHtml(lap)}</div>
           </div>
           <button type="button" class="btn btn-sm btn-ghost sw-lap-del" data-action="sw-delete-lap" data-lap-id="${safeId}" title="Eliminar marca">✕</button>
         </div>
@@ -636,10 +708,11 @@ export function exportStopwatchExcel() {
   }
 
   const byOrder = [...sw.laps].reverse();
-  const byRanking = [...sw.laps].sort((a, b) => a.totalMs - b.totalMs);
+  const byRanking = [...sw.laps].sort((a, b) => getEffectiveLapMs(a) - getEffectiveLapMs(b));
 
   const mapRow = (lap, idx, isRanking) => {
     const matched = findRunnerByBib(lap.bib);
+    const penSec = Math.max(0, Number(lap.penaltySec || 0) || 0);
     return {
       [isRanking ? 'Posición' : '#']: idx + 1,
       'Serie': `Serie ${String(lap.series).padStart(2, '0')}`,
@@ -649,7 +722,9 @@ export function exportStopwatchExcel() {
       'Categoría': matched ? (matched.age_group || '') : '',
       'Género': matched ? (matched.gender || '') : '',
       'Equipo': matched ? (matched.team || '') : '',
-      'Tiempo Total': formatStopwatchMs(lap.totalMs),
+      'Tiempo Base': formatStopwatchMs(lap.totalMs),
+      'Penalidad (s)': penSec,
+      'Tiempo Final': formatStopwatchMs(getEffectiveLapMs(lap)),
       'Parcial (+dif)': formatStopwatchMs(lap.splitMs),
       'Hora de captura': formatCaptureMeta(lap.capturedAtIso)
     };
@@ -721,7 +796,7 @@ export function exportStopwatchPdf() {
   doc.line(marginX, y, pageWidth - marginX, y);
   y += 16;
 
-  const ranked = [...sw.laps].sort((a, b) => a.totalMs - b.totalMs);
+  const ranked = [...sw.laps].sort((a, b) => getEffectiveLapMs(a) - getEffectiveLapMs(b));
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(10.5);
 
@@ -731,18 +806,20 @@ export function exportStopwatchPdf() {
       y = 52;
     }
     const matched = findRunnerByBib(lap.bib);
+    const penSec = Math.max(0, Number(lap.penaltySec || 0) || 0);
+    const penNote = penSec > 0 ? ` (+${penSec}s pen.)` : '';
     const bibCol = matched ? `#${matched.bib}` : (lap.bib ? `#${lap.bib}` : '—');
     const nameCol = matched
-      ? `${fullName(matched) || '(Sin nombre)'}${matched.age_group ? ' · ' + matched.age_group : ''}`
-      : (lap.bib ? '(No encontrado en base)' : `Marca ${String(lap.num).padStart(2, '0')}`);
+      ? `${fullName(matched) || '(Sin nombre)'}${matched.age_group ? ' · ' + matched.age_group : ''}${penNote}`
+      : `${lap.bib ? '(No encontrado en base)' : `Marca ${String(lap.num).padStart(2, '0')}`}${penNote}`;
 
     doc.setFont('helvetica', 'bold');
     doc.text(`${idx + 1}°`, marginX, y);
     doc.setFont('helvetica', 'normal');
     doc.text(bibCol, marginX + 34, y);
-    doc.text(nameCol.slice(0, 52), marginX + 86, y);
+    doc.text(nameCol.slice(0, 54), marginX + 86, y);
     doc.setFont('helvetica', 'bold');
-    doc.text(formatStopwatchMs(lap.totalMs), pageWidth - marginX, y, { align: 'right' });
+    doc.text(formatStopwatchMs(getEffectiveLapMs(lap)), pageWidth - marginX, y, { align: 'right' });
     doc.setFont('helvetica', 'normal');
     y += 18;
   });

@@ -13,7 +13,7 @@ const RUNNERS_SHEET = 'Corredores';
 const CONFIG_SHEET = 'Configuracion';
 const LOG_SHEET = 'LlegadasLog';
 const OPS_SHEET = 'Operaciones';
-const REV_PREFIX = 'DATA_REV_V5_';x|
+const REV_PREFIX = 'DATA_REV_V5_';
 const INDEX_REV_KEY = 'DATA_REV_V5_INDEX';
 const MAX_OPS_ROWS = 2500;
 const KEEP_OPS_ROWS = 1500;
@@ -22,7 +22,7 @@ const RACES_HEADERS = ['id', 'name', 'date', 'created_at', 'runners_sheet', 'con
 const RUNNER_HEADERS = [
   'bib', 'item', 'name', 'surname', 'gender', 'epc', 'country', 'city', 'id_card', 'birthday', 'age',
   'age_group', 'age_group_2', 'phone', 'email', 'team', 'team_index', 'type', 'area', 'status',
-  'delivered_at', 'returned_at', 'arrival_time', 'arrival_timestamp', 'net_time', 'version', 'updated_at', 'updated_by'
+  'delivered_at', 'returned_at', 'arrival_time', 'arrival_timestamp', 'net_time', 'penalty_sec', 'version', 'updated_at', 'updated_by'
 ];
 const PARTICIPANT_FIELDS = [
   'item', 'name', 'surname', 'gender', 'epc', 'country', 'city', 'id_card', 'birthday', 'age',
@@ -194,7 +194,7 @@ function route_(ss, ctx, data) {
     case 'replaceAll': return mergeRunners_(ss, ctx, data.runners || [], data.deviceId);
     case 'upsertRunner': return upsertRunner_(ss, ctx, data);
     case 'updateStatus': return updateRunner_(ss, ctx, data, ['status', 'delivered_at', 'returned_at']);
-    case 'updateArrival': return updateRunner_(ss, ctx, data, ['arrival_time', 'arrival_timestamp', 'net_time']);
+    case 'updateArrival': return updateRunner_(ss, ctx, data, ['arrival_time', 'arrival_timestamp', 'net_time', 'penalty_sec']);
     case 'syncStopwatchResults': return syncStopwatchResults_(ss, ctx, data);
     case 'quickArrival': return quickArrival_(ss, ctx, data);
     case 'correctQuickArrival': return correctQuickArrival_(ss, ctx, data);
@@ -513,7 +513,8 @@ function mergeRunners_(ss, ctx, incoming, deviceId) {
       returned_at: old.returned_at || '',
       arrival_time: normalizeTimeValue_(old.arrival_time),
       arrival_timestamp: old.arrival_timestamp || '',
-      net_time: normalizeTimeValue_(old.net_time)
+      net_time: normalizeTimeValue_(old.net_time),
+      penalty_sec: Number(old.penalty_sec || 0)
     };
     byBib[bib] = Object.assign({}, old, raw, operational, {
       bib: bib,
@@ -617,6 +618,7 @@ function syncStopwatchResults_(ss, ctx, data) {
   const arrivalCol = headers.indexOf('arrival_time');
   const arrivalTsCol = headers.indexOf('arrival_timestamp');
   const netCol = headers.indexOf('net_time');
+  const penCol = headers.indexOf('penalty_sec');
   const versionCol = headers.indexOf('version');
   const updatedAtCol = headers.indexOf('updated_at');
   const updatedByCol = headers.indexOf('updated_by');
@@ -651,6 +653,7 @@ function syncStopwatchResults_(ss, ctx, data) {
 
     const rowValues = sanitizeRowForWrite_(headers, values[rowIdx]);
     if (netCol >= 0) rowValues[netCol] = normalizeTimeValue_(entry.net_time);
+    if (penCol >= 0 && entry.penalty_sec !== undefined) rowValues[penCol] = Number(entry.penalty_sec || 0);
     if (arrivalCol >= 0 && entry.arrival_time !== undefined) {
       rowValues[arrivalCol] = normalizeTimeValue_(entry.arrival_time);
     }

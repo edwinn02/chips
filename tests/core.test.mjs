@@ -23,7 +23,7 @@ import {
   computeResults
 } from '../js/timing.js';
 import { buildHeaderMap, validateImportRows } from '../js/importer.js';
-import { formatStopwatchMs, findRunnerByBib, getDuplicateBibKeys } from '../js/ui/cronometro.js';
+import { formatStopwatchMs, getEffectiveLapMs, findRunnerByBib, getDuplicateBibKeys } from '../js/ui/cronometro.js';
 import { runnersCacheKeyFor, configCacheKeyFor, revCacheKeyFor } from '../js/state.js';
 
 test('escapeHtml protege contra XSS y comillas en nombres', () => {
@@ -155,6 +155,11 @@ test('formatStopwatchMs y findRunnerByBib resuelven dorsales exactos y con ceros
   const dups = getDuplicateBibKeys([{ bib: '15' }, { bib: '015' }, { bib: '7' }]);
   assert.equal(dups.has('15'), true);
   assert.equal(dups.has('7'), false);
+
+  assert.equal(getEffectiveLapMs({ totalMs: 74285, penaltySec: 0 }), 74285);
+  assert.equal(getEffectiveLapMs({ totalMs: 74285, penaltySec: 10 }), 84285);
+  assert.equal(getEffectiveLapMs({ totalMs: 74285, penaltySec: 2.5 }), 76785);
+  assert.equal(getElapsedMs({ item: '5K', arrival_time: '07:01:00.00', penalty_sec: 15 }, { '5K': '07:00:00.00' }), 75000);
 });
 
 test('Claves de caché multi-carrera conservan compatibilidad con default y aíslan carreras nuevas', () => {

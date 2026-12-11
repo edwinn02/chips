@@ -64,6 +64,8 @@ import {
   clearStopwatchSession,
   toggleStopwatchRanking,
   updateStopwatchLapBib,
+  updateStopwatchLapPenalty,
+  addStopwatchLapPenalty,
   deleteStopwatchLap,
   undoDeleteStopwatchLap,
   syncStopwatchToSheets,
@@ -365,7 +367,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const tag = (e.target && e.target.tagName) || '';
     const isTyping = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable;
     if (isTyping) {
-      if (e.key === 'Enter' && e.target.classList.contains('sw-bib-input')) {
+      if (e.key === 'Enter' && (e.target.classList.contains('sw-bib-input') || e.target.classList.contains('sw-pen-input'))) {
         e.preventDefault();
         e.target.blur();
       }
@@ -457,11 +459,23 @@ document.addEventListener('DOMContentLoaded', () => {
 
   const swList = document.getElementById('sw-laps-list');
   swList.addEventListener('input', e => {
-    const input = e.target.closest('input[data-sw-bib-id]');
-    if (!input) return;
-    updateStopwatchLapBib(input.dataset.swBibId, input.value);
+    const bibInput = e.target.closest('input[data-sw-bib-id]');
+    if (bibInput) {
+      updateStopwatchLapBib(bibInput.dataset.swBibId, bibInput.value);
+      return;
+    }
+    const penInput = e.target.closest('input[data-sw-pen-id]');
+    if (penInput) {
+      updateStopwatchLapPenalty(penInput.dataset.swPenId, penInput.value);
+    }
   });
   swList.addEventListener('click', e => {
+    const addPenBtn = e.target.closest('button[data-action="sw-add-penalty"]');
+    if (addPenBtn) {
+      addPenBtn.blur();
+      addStopwatchLapPenalty(addPenBtn.dataset.lapId, Number(addPenBtn.dataset.delta || 5));
+      return;
+    }
     const btn = e.target.closest('button[data-action="sw-delete-lap"]');
     if (!btn) return;
     deleteStopwatchLap(btn.dataset.lapId);
