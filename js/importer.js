@@ -110,6 +110,7 @@ export function handleFile(file, { onAfterImport } = {}) {
             arrival_timestamp: prev.arrival_timestamp || '',
             net_time: prev.net_time || '',
             penalty_sec: Number(prev.penalty_sec || 0),
+            laps: Array.isArray(prev.laps) ? prev.laps : [],
             version: Number(prev.version || 0) + (participantChanged ? 1 : 0)
           };
         }

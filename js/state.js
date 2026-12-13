@@ -16,7 +16,37 @@ import {
 import { newId } from './utils.js';
 import { sanitizeTime } from './timing.js';
 
+export function parseRunnerLaps(rawLaps, fallbackArrival, fallbackTs) {
+  let list = [];
+  if (Array.isArray(rawLaps)) {
+    list = rawLaps;
+  } else if (typeof rawLaps === 'string' && rawLaps.trim()) {
+    try {
+      const parsed = JSON.parse(rawLaps);
+      if (Array.isArray(parsed)) list = parsed;
+    } catch (_) {}
+  }
+
+  const normalized = list
+    .filter(x => x && x.time)
+    .map(x => ({
+      time: sanitizeTime(x.time),
+      timestamp: x.timestamp ? String(x.timestamp) : ''
+    }))
+    .filter(x => !!x.time);
+
+  if (!normalized.length && fallbackArrival) {
+    normalized.push({
+      time: sanitizeTime(fallbackArrival),
+      timestamp: fallbackTs ? String(fallbackTs) : ''
+    });
+  }
+  return normalized;
+}
+
 export function normalizeRunner(r) {
+  const arrivalTime = sanitizeTime(r.arrival_time);
+  const arrivalTs = r.arrival_timestamp || '';
   return {
     ...r,
     bib: r.bib === undefined || r.bib === null ? '' : String(r.bib).trim(),
@@ -24,10 +54,11 @@ export function normalizeRunner(r) {
     status: r.status || 'pendiente',
     delivered_at: r.delivered_at || null,
     returned_at: r.returned_at || null,
-    arrival_time: sanitizeTime(r.arrival_time),
-    arrival_timestamp: r.arrival_timestamp || '',
+    arrival_time: arrivalTime,
+    arrival_timestamp: arrivalTs,
     net_time: sanitizeTime(r.net_time),
     penalty_sec: Math.max(0, Number(r.penalty_sec || 0) || 0),
+    laps: parseRunnerLaps(r.laps, arrivalTime, arrivalTs),
     version: Number(r.version || 0)
   };
 }
@@ -113,6 +144,7 @@ export const state = {
     raceName: cachedConfig.raceName || '',
     raceDate: cachedConfig.raceDate || '',
     heatStartTimes: cachedConfig.heatStartTimes || {},
+    lapsEnabled: !!cachedConfig.lapsEnabled,
     eventStats: cachedConfig.eventStats || null
   },
   serverClockOffsetMs: 0,
@@ -159,6 +191,7 @@ export function switchActiveRaceState(newRaceId) {
     raceName: nextCfg.raceName || (raceMeta ? raceMeta.name : ''),
     raceDate: nextCfg.raceDate || (raceMeta ? raceMeta.date : ''),
     heatStartTimes: nextCfg.heatStartTimes || {},
+    lapsEnabled: !!nextCfg.lapsEnabled,
     eventStats: nextCfg.eventStats || null
   };
   state.dataRev = safeStorageGet(revCacheKeyFor(targetId)) || '';

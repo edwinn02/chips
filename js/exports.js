@@ -1,6 +1,6 @@
 import { state } from './state.js';
 import { fullName, fmtRaceDate, normalizeGender } from './utils.js';
-import { getElapsedMs, msToClock, computeResults } from './timing.js';
+import { getElapsedMs, getRunnerLapSplits, msToClock, computeResults } from './timing.js';
 import { showToast } from './ui/toast.js';
 
 function safeSheetName(raw, usedNames) {
@@ -19,9 +19,9 @@ function safeSheetName(raw, usedNames) {
   return candidate;
 }
 
-function buildResultRow(entry, idx, heatStartTimes) {
+function buildResultRow(entry, idx, heatStartTimes, maxLaps = 0) {
   const heatStart = (heatStartTimes || {})[entry.r.item] || '';
-  return {
+  const row = {
     'Pos.': idx + 1,
     'Dorsal': entry.r.bib,
     'Nombre': fullName(entry.r) || '(sin nombre)',
@@ -31,10 +31,21 @@ function buildResultRow(entry, idx, heatStartTimes) {
     'Equipo': entry.r.team || '',
     'Absoluto': entry.isOverall ? 'Sí' : '',
     'Hora Salida': heatStart,
-    'Hora Llegada': entry.r.arrival_time || '',
-    'Penalidad (s)': Math.max(0, Number(entry.r.penalty_sec || 0) || 0),
-    'Tiempo Neto': msToClock(entry.elapsedMs, true)
+    'Hora Llegada': entry.r.arrival_time || ''
   };
+  if (maxLaps > 1 || state.raceConfig.lapsEnabled) {
+    row['Vueltas'] = entry.lapsCount || 0;
+    const splits = getRunnerLapSplits(entry.r, heatStartTimes);
+    for (let i = 0; i < maxLaps; i++) {
+      const sp = splits[i];
+      row[`Vuelta ${i + 1}`] = sp
+        ? (sp.splitMs !== null && sp.splitMs >= 0 ? msToClock(sp.splitMs, true) : sp.time)
+        : '';
+    }
+  }
+  row['Penalidad (s)'] = Math.max(0, Number(entry.r.penalty_sec || 0) || 0);
+  row['Tiempo Neto'] = msToClock(entry.elapsedMs, true);
+  return row;
 }
 
 export function exportArrivalsToExcel() {
@@ -52,13 +63,17 @@ export function exportArrivalsToExcel() {
     return;
   }
 
+  const maxLaps = registered.reduce((max, r) => Math.max(max, (r.laps && r.laps.length) || 0), 0);
+  const includeLaps = state.raceConfig.lapsEnabled || maxLaps > 1;
+
   const rows = registered.map((r, index) => {
     const heatStart = (state.raceConfig.heatStartTimes || {})[r.item] || '';
     const elapsedMs = getElapsedMs(r, state.raceConfig.heatStartTimes);
     const elapsedClock = elapsedMs !== null ? msToClock(elapsedMs, true) : '—';
     const statusTxt = r.status === 'entregado' ? 'Entregado' : (r.status === 'devuelto' ? 'Devuelto' : 'No retirado');
+    const splits = getRunnerLapSplits(r, state.raceConfig.heatStartTimes);
 
-    return {
+    const out = {
       '#': index + 1,
       'Dorsal': r.bib,
       'Nombre': r.name || '',
@@ -68,11 +83,21 @@ export function exportArrivalsToExcel() {
       'Género': r.gender || '',
       'Equipo': r.team || '',
       'Hora Salida Heat': heatStart || 'No configurada',
-      'Hora de Llegada': r.arrival_time || '',
-      'Tiempo Neto (Llegada - Salida)': elapsedClock,
-      'Estado Chip': statusTxt,
-      'Timestamp Oficial': r.arrival_timestamp || ''
+      'Hora Última Llegada': r.arrival_time || ''
     };
+    if (includeLaps) {
+      out['Vueltas'] = splits.length;
+      for (let i = 0; i < maxLaps; i++) {
+        const sp = splits[i];
+        out[`Vuelta ${i + 1}`] = sp
+          ? (sp.splitMs !== null && sp.splitMs >= 0 ? msToClock(sp.splitMs, true) : sp.time)
+          : '';
+      }
+    }
+    out['Tiempo Neto (Total)'] = elapsedClock;
+    out['Estado Chip'] = statusTxt;
+    out['Timestamp Oficial'] = r.arrival_timestamp || '';
+    return out;
   });
 
   const worksheet = window.XLSX.utils.json_to_sheet(rows);
@@ -103,7 +128,8 @@ export function exportResultsToExcel() {
     catFilter,
     genderFilter,
     teamFilter,
-    excludeOverall
+    excludeOverall,
+    lapsMode: !!state.raceConfig.lapsEnabled
   });
 
   if (!allWithTime.length) {
@@ -111,12 +137,13 @@ export function exportResultsToExcel() {
     return;
   }
 
+  const maxLaps = allWithTime.reduce((m, e) => Math.max(m, e.lapsCount || 0), 0);
   const workbook = window.XLSX.utils.book_new();
   const usedNames = new Set();
 
   // 1. Hoja con la vista/filtro actual
   const viewList = filteredWithTime.length ? filteredWithTime : allWithTime;
-  const viewRows = viewList.map((e, i) => buildResultRow(e, i, heatTimes));
+  const viewRows = viewList.map((e, i) => buildResultRow(e, i, heatTimes, maxLaps));
   window.XLSX.utils.book_append_sheet(
     workbook,
     window.XLSX.utils.json_to_sheet(viewRows),
@@ -131,14 +158,14 @@ export function exportResultsToExcel() {
   if (maleAll.length) {
     window.XLSX.utils.book_append_sheet(
       workbook,
-      window.XLSX.utils.json_to_sheet(maleAll.map((e, i) => buildResultRow(e, i, heatTimes))),
+      window.XLSX.utils.json_to_sheet(maleAll.map((e, i) => buildResultRow(e, i, heatTimes, maxLaps))),
       safeSheetName('Absoluto_M', usedNames)
     );
   }
   if (femaleAll.length) {
     window.XLSX.utils.book_append_sheet(
       workbook,
-      window.XLSX.utils.json_to_sheet(femaleAll.map((e, i) => buildResultRow(e, i, heatTimes))),
+      window.XLSX.utils.json_to_sheet(femaleAll.map((e, i) => buildResultRow(e, i, heatTimes, maxLaps))),
       safeSheetName('Absoluto_F', usedNames)
     );
   }
@@ -154,7 +181,7 @@ export function exportResultsToExcel() {
     if (!catEntries.length) continue;
     window.XLSX.utils.book_append_sheet(
       workbook,
-      window.XLSX.utils.json_to_sheet(catEntries.map((e, i) => buildResultRow(e, i, heatTimes))),
+      window.XLSX.utils.json_to_sheet(catEntries.map((e, i) => buildResultRow(e, i, heatTimes, maxLaps))),
       safeSheetName(`Cat_${cat}`, usedNames)
     );
   }
@@ -174,9 +201,10 @@ export function exportPodiumPdf() {
   const excludeOverall = !!document.getElementById('exclude-overall-chk')?.checked;
   const heatTimes = state.raceConfig.heatStartTimes || {};
 
-  const { allWithTime } = computeResults(state.runners, heatTimes, {
+  const { allWithTime, hasMultiLaps } = computeResults(state.runners, heatTimes, {
     heatFilter,
-    excludeOverall
+    excludeOverall,
+    lapsMode: !!state.raceConfig.lapsEnabled
   });
 
   const scoped = heatFilter === 'all' ? allWithTime : allWithTime.filter(x => x.r.item === heatFilter);
@@ -242,6 +270,7 @@ export function exportPodiumPdf() {
       const posLabel = `${idx + 1}°`;
       const nameStr = fullName(entry.r) || '(sin nombre)';
       const teamStr = entry.r.team ? ` · ${entry.r.team}` : '';
+      const lapStr = hasMultiLaps ? ` · ${entry.lapsCount} v.` : '';
       const penSec = Math.max(0, Number(entry.r.penalty_sec || 0) || 0);
       const penStr = penSec > 0 ? ` (+${penSec}s)` : '';
       const timeStr = msToClock(entry.elapsedMs, true);
@@ -250,7 +279,7 @@ export function exportPodiumPdf() {
       doc.text(posLabel, marginX, y);
       doc.setFont('helvetica', 'normal');
       doc.text(`#${entry.r.bib}`, marginX + 28, y);
-      doc.text(`${nameStr}${teamStr}${penStr}`.slice(0, 56), marginX + 82, y);
+      doc.text(`${nameStr}${teamStr}${lapStr}${penStr}`.slice(0, 56), marginX + 82, y);
       doc.setFont('helvetica', 'bold');
       doc.text(timeStr, pageWidth - marginX, y, { align: 'right' });
       doc.setFont('helvetica', 'normal');

@@ -2263,6 +2263,66 @@ main {
   flex-wrap: wrap;
 }
 
+/* ---------- Modo Vueltas en Llegadas ---------- */
+.laps-toggle-bar {
+  margin-bottom: 10px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: rgba(19, 155, 117, .07);
+  border: 1px solid rgba(19, 155, 117, .24);
+  color: #031521;
+}
+
+.laps-count-pill {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  background: rgba(19, 155, 117, .14);
+  color: #087f5d;
+  vertical-align: middle;
+}
+
+.laps-chips-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.lap-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 8px;
+  font-size: 11.5px;
+  background: #ffffff;
+  border: 1px solid #d5e0e6;
+  color: #153752;
+}
+
+.lap-chip strong {
+  color: #c42221;
+}
+
+.lap-chip-del {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: #8b989f;
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 2px;
+}
+
+.lap-chip-del:hover {
+  color: #c42221;
+}
+
 .sw-lap-center {
   flex: 1;
   min-width: 150px;

@@ -166,8 +166,56 @@ export function getElapsedSeconds(runner, heatStartTimes) {
 }
 
 /**
+ * Calcula tiempo acumulado y tiempo parcial (split) de cada vuelta de un corredor.
+ */
+export function getRunnerLapSplits(runner, heatStartTimes) {
+  const laps = Array.isArray(runner && runner.laps) && runner.laps.length
+    ? runner.laps
+    : (runner && runner.arrival_time ? [{ time: runner.arrival_time, timestamp: runner.arrival_timestamp || '' }] : []);
+  if (!laps.length) return [];
+
+  const heatStart = findHeatStart(runner.item, heatStartTimes);
+  const startMs = heatStart ? timeStrToMs(heatStart) : null;
+
+  let prevCumMs = 0;
+  let prevClockMs = null;
+
+  return laps.map((lap, idx) => {
+    const lapClockMs = timeStrToMs(lap.time);
+    let cumMs = null;
+    let splitMs = null;
+
+    if (startMs !== null && lapClockMs !== null) {
+      let diff = lapClockMs - startMs;
+      if (diff < 0 && startMs >= 18 * 3600 * 1000 && lapClockMs <= 6 * 3600 * 1000) {
+        diff += 24 * 3600 * 1000;
+      }
+      cumMs = diff;
+      splitMs = idx === 0 ? cumMs : (cumMs - prevCumMs);
+      prevCumMs = cumMs;
+    } else if (lapClockMs !== null && prevClockMs !== null) {
+      let step = lapClockMs - prevClockMs;
+      if (step < 0 && prevClockMs >= 18 * 3600 * 1000 && lapClockMs <= 6 * 3600 * 1000) {
+        step += 24 * 3600 * 1000;
+      }
+      splitMs = step;
+    }
+    prevClockMs = lapClockMs;
+
+    return {
+      lapNum: idx + 1,
+      time: lap.time,
+      timestamp: lap.timestamp || '',
+      cumMs,
+      splitMs
+    };
+  });
+}
+
+/**
  * Calcula posiciones en milisegundos/centésimas y marca el Top 3 Absoluto (M y F)
- * separado por prueba/heat (`item`), evitando que distancias cortas desplacen a las largas.
+ * separado por prueba/heat (`item`). En modo vueltas ordena por mayor cantidad de vueltas
+ * y luego menor tiempo total acumulado.
  */
 export function computeResults(runners, heatStartTimes, filters = {}) {
   const {
@@ -175,7 +223,8 @@ export function computeResults(runners, heatStartTimes, filters = {}) {
     catFilter = 'all',
     genderFilter = 'all',
     teamFilter = 'all',
-    excludeOverall = false
+    excludeOverall = false,
+    lapsMode = false
   } = filters;
 
   const withTime = [];
@@ -183,14 +232,23 @@ export function computeResults(runners, heatStartTimes, filters = {}) {
 
   for (const r of runners) {
     const elapsedMs = getElapsedMs(r, heatStartTimes);
+    const lapsCount = Array.isArray(r.laps) && r.laps.length
+      ? r.laps.length
+      : (r.arrival_time || r.net_time ? 1 : 0);
+
     if (elapsedMs !== null && elapsedMs >= 0) {
-      withTime.push({ r, elapsedMs, elapsed: elapsedMs / 1000, isOverall: false });
+      withTime.push({ r, elapsedMs, elapsed: elapsedMs / 1000, lapsCount, isOverall: false });
     } else {
       pending.push(r);
     }
   }
 
+  const hasMultiLaps = lapsMode || withTime.some(x => x.lapsCount > 1);
+
   withTime.sort((a, b) => {
+    if (hasMultiLaps && b.lapsCount !== a.lapsCount) {
+      return b.lapsCount - a.lapsCount;
+    }
     if (a.elapsedMs !== b.elapsedMs) return a.elapsedMs - b.elapsedMs;
     return (a.r.arrival_timestamp || a.r.arrival_time || '').localeCompare(
       b.r.arrival_timestamp || b.r.arrival_time || ''
@@ -235,5 +293,5 @@ export function computeResults(runners, heatStartTimes, filters = {}) {
     filteredPending = filteredPending.filter(r => r.team === teamFilter);
   }
 
-  return { filteredWithTime, filteredPending, allWithTime: withTime };
+  return { filteredWithTime, filteredPending, allWithTime: withTime, hasMultiLaps };
 }

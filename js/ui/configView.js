@@ -15,8 +15,10 @@ export function getUniqueHeats() {
 export function populateHeatConfigUI() {
   const nameInput = document.getElementById('race-name-input');
   const dateInput = document.getElementById('race-date-input');
+  const lapsChk = document.getElementById('toggle-laps-config');
   if (nameInput) nameInput.value = state.raceConfig.raceName || '';
   if (dateInput) dateInput.value = state.raceConfig.raceDate || '';
+  if (lapsChk) lapsChk.checked = !!state.raceConfig.lapsEnabled;
 
   const heats = getUniqueHeats();
   const list = document.getElementById('heat-config-list');
@@ -74,7 +76,12 @@ export async function saveHeatConfig({ onAfterSave } = {}) {
   if (state.gasUrl) {
     await submitOperation(
       'setConfig',
-      { raceName, raceDate, heatStartTimes },
+      {
+        raceName,
+        raceDate,
+        heatStartTimes,
+        lapsEnabled: !!state.raceConfig.lapsEnabled
+      },
       { description: 'Configuración de la carrera' }
     );
   }

@@ -22,7 +22,7 @@ const RACES_HEADERS = ['id', 'name', 'date', 'created_at', 'runners_sheet', 'con
 const RUNNER_HEADERS = [
   'bib', 'item', 'name', 'surname', 'gender', 'epc', 'country', 'city', 'id_card', 'birthday', 'age',
   'age_group', 'age_group_2', 'phone', 'email', 'team', 'team_index', 'type', 'area', 'status',
-  'delivered_at', 'returned_at', 'arrival_time', 'arrival_timestamp', 'net_time', 'penalty_sec', 'version', 'updated_at', 'updated_by'
+  'delivered_at', 'returned_at', 'arrival_time', 'arrival_timestamp', 'net_time', 'penalty_sec', 'laps', 'version', 'updated_at', 'updated_by'
 ];
 const PARTICIPANT_FIELDS = [
   'item', 'name', 'surname', 'gender', 'epc', 'country', 'city', 'id_card', 'birthday', 'age',
@@ -30,7 +30,7 @@ const PARTICIPANT_FIELDS = [
 ];
 const TEXT_RUNNER_COLUMNS = [
   'bib', 'epc', 'id_card', 'birthday', 'phone', 'delivered_at', 'returned_at',
-  'arrival_time', 'arrival_timestamp', 'net_time', 'updated_at', 'updated_by'
+  'arrival_time', 'arrival_timestamp', 'net_time', 'laps', 'updated_at', 'updated_by'
 ];
 const LOG_HEADERS = ['id', 'bib', 'time', 'recorded_at', 'matched', 'was_official', 'device_id', 'operation_id'];
 const OPS_HEADERS = ['operation_id', 'action', 'device_id', 'processed_at'];
@@ -194,7 +194,7 @@ function route_(ss, ctx, data) {
     case 'replaceAll': return mergeRunners_(ss, ctx, data.runners || [], data.deviceId);
     case 'upsertRunner': return upsertRunner_(ss, ctx, data);
     case 'updateStatus': return updateRunner_(ss, ctx, data, ['status', 'delivered_at', 'returned_at']);
-    case 'updateArrival': return updateRunner_(ss, ctx, data, ['arrival_time', 'arrival_timestamp', 'net_time', 'penalty_sec']);
+    case 'updateArrival': return updateRunner_(ss, ctx, data, ['arrival_time', 'arrival_timestamp', 'net_time', 'penalty_sec', 'laps']);
     case 'syncStopwatchResults': return syncStopwatchResults_(ss, ctx, data);
     case 'quickArrival': return quickArrival_(ss, ctx, data);
     case 'correctQuickArrival': return correctQuickArrival_(ss, ctx, data);
@@ -514,7 +514,8 @@ function mergeRunners_(ss, ctx, incoming, deviceId) {
       arrival_time: normalizeTimeValue_(old.arrival_time),
       arrival_timestamp: old.arrival_timestamp || '',
       net_time: normalizeTimeValue_(old.net_time),
-      penalty_sec: Number(old.penalty_sec || 0)
+      penalty_sec: Number(old.penalty_sec || 0),
+      laps: old.laps ? (typeof old.laps === 'string' ? old.laps : JSON.stringify(old.laps)) : ''
     };
     byBib[bib] = Object.assign({}, old, raw, operational, {
       bib: bib,
@@ -584,9 +585,13 @@ function updateRunner_(ss, ctx, data, fields) {
       const col = headers.indexOf(field);
       if (col >= 0 && data[field] !== undefined) {
         const val = data[field];
-        rowValues[col] = (field === 'arrival_time' || field === 'net_time')
-          ? normalizeTimeValue_(val)
-          : (val === null ? '' : val);
+        if (field === 'arrival_time' || field === 'net_time') {
+          rowValues[col] = normalizeTimeValue_(val);
+        } else if (field === 'laps') {
+          rowValues[col] = Array.isArray(val) ? JSON.stringify(val) : (val === null ? '' : String(val));
+        } else {
+          rowValues[col] = val === null ? '' : val;
+        }
       }
     });
     if (versionCol >= 0) rowValues[versionCol] = currentVersion + 1;
@@ -676,17 +681,56 @@ function syncStopwatchResults_(ss, ctx, data) {
   };
 }
 
+function parseLapsCell_(raw, fallbackArrival, fallbackTs) {
+  let list = [];
+  if (raw) {
+    if (Array.isArray(raw)) list = raw;
+    else {
+      const parsed = parseJsonSafe_(String(raw), []);
+      if (Array.isArray(parsed)) list = parsed;
+    }
+  }
+  const normalized = list
+    .filter(function (x) { return x && x.time; })
+    .map(function (x) {
+      return {
+        time: normalizeTimeValue_(x.time),
+        timestamp: normalizeStr_(x.timestamp)
+      };
+    });
+  if (!normalized.length && fallbackArrival) {
+    normalized.push({
+      time: normalizeTimeValue_(fallbackArrival),
+      timestamp: normalizeStr_(fallbackTs)
+    });
+  }
+  return normalized;
+}
+
+function timeToMsGas_(timeStr) {
+  const clean = normalizeTimeValue_(timeStr);
+  const m = clean.match(/^(\d{2}):(\d{2}):(\d{2})(?:\.(\d{2,3}))?$/);
+  if (!m) return null;
+  const frac = m[4] ? (m[4].length === 3 ? Number(m[4]) : Number(m[4]) * 10) : 0;
+  return ((Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3])) * 1000) + frac;
+}
+
 function quickArrival_(ss, ctx, data) {
-  const sheet = ss.getSheetByName(ctx.runnersSheet);
+  const sheet = ensureSheet_(ss, ctx.runnersSheet, RUNNER_HEADERS, true);
   const targetBib = String(data.bib || '').trim();
   const timeStr = normalizeTimeValue_(data.time);
   const recordedAt = data.arrival_timestamp || data.clientTime || panamaIso_(new Date());
+  const cfg = getConfig_(ss, ctx);
+  const lapsMode = data.lapsMode === true || cfg.lapsEnabled === true;
 
   let matched = false;
   let wasOfficial = false;
   let existingTime = '';
   let runnerName = '';
   let newVersion = null;
+  let lapNumber = 0;
+  let updatedLaps = null;
+  let tooSoon = false;
 
   if (targetBib && sheet && sheet.getLastRow() >= 2) {
     const values = sheet.getDataRange().getValues();
@@ -696,6 +740,7 @@ function quickArrival_(ss, ctx, data) {
     const surnameCol = headers.indexOf('surname');
     const arrivalCol = headers.indexOf('arrival_time');
     const arrivalTsCol = headers.indexOf('arrival_timestamp');
+    const lapsCol = headers.indexOf('laps');
     const versionCol = headers.indexOf('version');
     const updatedAtCol = headers.indexOf('updated_at');
     const updatedByCol = headers.indexOf('updated_by');
@@ -704,18 +749,49 @@ function quickArrival_(ss, ctx, data) {
       if (String(values[row][bibCol]).trim() !== targetBib) continue;
       matched = true;
       existingTime = arrivalCol >= 0 ? normalizeTimeValue_(values[row][arrivalCol]) : '';
+      const existingTs = arrivalTsCol >= 0 ? normalizeStr_(values[row][arrivalTsCol]) : '';
       runnerName = [
         nameCol >= 0 ? normalizeStr_(values[row][nameCol]) : '',
         surnameCol >= 0 ? normalizeStr_(values[row][surnameCol]) : ''
       ].filter(Boolean).join(' ');
 
-      if (!existingTime) {
+      if (lapsMode) {
+        const currentLaps = parseLapsCell_(lapsCol >= 0 ? values[row][lapsCol] : '', existingTime, existingTs);
+        const lastLap = currentLaps.length ? currentLaps[currentLaps.length - 1] : null;
+        if (lastLap) {
+          const prevMs = timeToMsGas_(lastLap.time);
+          const nextMs = timeToMsGas_(timeStr);
+          if (prevMs !== null && nextMs !== null && Math.abs(nextMs - prevMs) < 8000) {
+            tooSoon = true;
+            lapNumber = currentLaps.length;
+            updatedLaps = currentLaps;
+            break;
+          }
+        }
+        currentLaps.push({ time: timeStr, timestamp: recordedAt });
+        lapNumber = currentLaps.length;
+        updatedLaps = currentLaps;
         wasOfficial = true;
+
         const currentVersion = versionCol >= 0 ? Number(values[row][versionCol] || 0) : 0;
         newVersion = currentVersion + 1;
         const rowValues = sanitizeRowForWrite_(headers, values[row]);
         if (arrivalCol >= 0) rowValues[arrivalCol] = timeStr;
         if (arrivalTsCol >= 0) rowValues[arrivalTsCol] = recordedAt;
+        if (lapsCol >= 0) rowValues[lapsCol] = JSON.stringify(currentLaps);
+        if (versionCol >= 0) rowValues[versionCol] = newVersion;
+        if (updatedAtCol >= 0) rowValues[updatedAtCol] = panamaIso_(new Date());
+        if (updatedByCol >= 0) rowValues[updatedByCol] = data.deviceId || '';
+        writeSingleRow_(sheet, row + 1, headers, rowValues, TEXT_RUNNER_COLUMNS);
+      } else if (!existingTime) {
+        wasOfficial = true;
+        lapNumber = 1;
+        const currentVersion = versionCol >= 0 ? Number(values[row][versionCol] || 0) : 0;
+        newVersion = currentVersion + 1;
+        const rowValues = sanitizeRowForWrite_(headers, values[row]);
+        if (arrivalCol >= 0) rowValues[arrivalCol] = timeStr;
+        if (arrivalTsCol >= 0) rowValues[arrivalTsCol] = recordedAt;
+        if (lapsCol >= 0) rowValues[lapsCol] = JSON.stringify([{ time: timeStr, timestamp: recordedAt }]);
         if (versionCol >= 0) rowValues[versionCol] = newVersion;
         if (updatedAtCol >= 0) rowValues[updatedAtCol] = panamaIso_(new Date());
         if (updatedByCol >= 0) rowValues[updatedByCol] = data.deviceId || '';
@@ -735,6 +811,9 @@ function quickArrival_(ss, ctx, data) {
     id: id,
     matched: matched,
     wasOfficial: wasOfficial,
+    tooSoon: tooSoon,
+    lapNumber: lapNumber,
+    laps: updatedLaps,
     existingTime: existingTime,
     runnerName: runnerName,
     version: newVersion
@@ -752,9 +831,12 @@ function correctQuickArrival_(ss, ctx, data) {
   const surnameCol = headers.indexOf('surname');
   const arrivalCol = headers.indexOf('arrival_time');
   const arrivalTsCol = headers.indexOf('arrival_timestamp');
+  const lapsCol = headers.indexOf('laps');
   const versionCol = headers.indexOf('version');
   const updatedAtCol = headers.indexOf('updated_at');
   const updatedByCol = headers.indexOf('updated_by');
+  const cfg = getConfig_(ss, ctx);
+  const lapsMode = data.lapsMode === true || cfg.lapsEnabled === true;
 
   const oldBib = String(data.oldBib || '').trim();
   const newBib = String(data.newBib || '').trim();
@@ -775,10 +857,15 @@ function correctQuickArrival_(ss, ctx, data) {
   let oldCleared = false;
   if (oldRowIdx !== -1 && oldRowIdx !== newRowIdx && arrivalCol >= 0) {
     const oldArrival = normalizeTimeValue_(values[oldRowIdx][arrivalCol]);
-    if (oldArrival && oldArrival === targetTime) {
+    const oldTs = arrivalTsCol >= 0 ? normalizeStr_(values[oldRowIdx][arrivalTsCol]) : '';
+    const oldLaps = parseLapsCell_(lapsCol >= 0 ? values[oldRowIdx][lapsCol] : '', oldArrival, oldTs);
+    const filteredOldLaps = oldLaps.filter(function (l) { return l.time !== targetTime; });
+    if (filteredOldLaps.length !== oldLaps.length || (oldArrival && oldArrival === targetTime)) {
       const oldRowValues = sanitizeRowForWrite_(headers, values[oldRowIdx]);
-      oldRowValues[arrivalCol] = '';
-      if (arrivalTsCol >= 0) oldRowValues[arrivalTsCol] = '';
+      const lastRemaining = filteredOldLaps.length ? filteredOldLaps[filteredOldLaps.length - 1] : null;
+      oldRowValues[arrivalCol] = lastRemaining ? lastRemaining.time : '';
+      if (arrivalTsCol >= 0) oldRowValues[arrivalTsCol] = lastRemaining ? lastRemaining.timestamp : '';
+      if (lapsCol >= 0) oldRowValues[lapsCol] = filteredOldLaps.length ? JSON.stringify(filteredOldLaps) : '';
       if (versionCol >= 0) oldRowValues[versionCol] = Number(oldRowValues[versionCol] || 0) + 1;
       if (updatedAtCol >= 0) oldRowValues[updatedAtCol] = nowIso;
       if (updatedByCol >= 0) oldRowValues[updatedByCol] = data.deviceId || '';
@@ -788,16 +875,35 @@ function correctQuickArrival_(ss, ctx, data) {
   }
 
   let wasOfficial = false;
+  let lapNumber = 0;
   const newExistingArrival = arrivalCol >= 0 ? normalizeTimeValue_(values[newRowIdx][arrivalCol]) : '';
-  if (!newExistingArrival && arrivalCol >= 0) {
+  const newExistingTs = arrivalTsCol >= 0 ? normalizeStr_(values[newRowIdx][arrivalTsCol]) : '';
+  if (lapsMode && arrivalCol >= 0) {
+    const newLaps = parseLapsCell_(lapsCol >= 0 ? values[newRowIdx][lapsCol] : '', newExistingArrival, newExistingTs);
+    newLaps.push({ time: targetTime, timestamp: recordedAt });
+    newLaps.sort(function (a, b) { return (a.timestamp || a.time).localeCompare(b.timestamp || b.time); });
+    const latest = newLaps[newLaps.length - 1];
     const newRowValues = sanitizeRowForWrite_(headers, values[newRowIdx]);
-    newRowValues[arrivalCol] = targetTime;
-    if (arrivalTsCol >= 0) newRowValues[arrivalTsCol] = recordedAt;
+    newRowValues[arrivalCol] = latest.time;
+    if (arrivalTsCol >= 0) newRowValues[arrivalTsCol] = latest.timestamp;
+    if (lapsCol >= 0) newRowValues[lapsCol] = JSON.stringify(newLaps);
     if (versionCol >= 0) newRowValues[versionCol] = Number(newRowValues[versionCol] || 0) + 1;
     if (updatedAtCol >= 0) newRowValues[updatedAtCol] = nowIso;
     if (updatedByCol >= 0) newRowValues[updatedByCol] = data.deviceId || '';
     writeSingleRow_(sheet, newRowIdx + 1, headers, newRowValues, TEXT_RUNNER_COLUMNS);
     wasOfficial = true;
+    lapNumber = newLaps.length;
+  } else if (!newExistingArrival && arrivalCol >= 0) {
+    const newRowValues = sanitizeRowForWrite_(headers, values[newRowIdx]);
+    newRowValues[arrivalCol] = targetTime;
+    if (arrivalTsCol >= 0) newRowValues[arrivalTsCol] = recordedAt;
+    if (lapsCol >= 0) newRowValues[lapsCol] = JSON.stringify([{ time: targetTime, timestamp: recordedAt }]);
+    if (versionCol >= 0) newRowValues[versionCol] = Number(newRowValues[versionCol] || 0) + 1;
+    if (updatedAtCol >= 0) newRowValues[updatedAtCol] = nowIso;
+    if (updatedByCol >= 0) newRowValues[updatedByCol] = data.deviceId || '';
+    writeSingleRow_(sheet, newRowIdx + 1, headers, newRowValues, TEXT_RUNNER_COLUMNS);
+    wasOfficial = true;
+    lapNumber = 1;
   }
 
   const runnerName = [
@@ -819,6 +925,7 @@ function correctQuickArrival_(ss, ctx, data) {
   return {
     matched: true,
     wasOfficial: wasOfficial,
+    lapNumber: lapNumber,
     oldCleared: oldCleared,
     runnerName: runnerName
   };
@@ -851,6 +958,7 @@ function deleteQuickArrival_(ss, ctx, data) {
       const bibCol = headers.indexOf('bib');
       const arrivalCol = headers.indexOf('arrival_time');
       const arrivalTsCol = headers.indexOf('arrival_timestamp');
+      const lapsCol = headers.indexOf('laps');
       const versionCol = headers.indexOf('version');
       const updatedAtCol = headers.indexOf('updated_at');
       const updatedByCol = headers.indexOf('updated_by');
@@ -858,10 +966,15 @@ function deleteQuickArrival_(ss, ctx, data) {
       for (let row = 1; row < values.length; row++) {
         if (String(values[row][bibCol]).trim() !== bib) continue;
         const currentArrival = arrivalCol >= 0 ? normalizeTimeValue_(values[row][arrivalCol]) : '';
-        if (currentArrival === targetTime) {
+        const currentTs = arrivalTsCol >= 0 ? normalizeStr_(values[row][arrivalTsCol]) : '';
+        const laps = parseLapsCell_(lapsCol >= 0 ? values[row][lapsCol] : '', currentArrival, currentTs);
+        const filtered = laps.filter(function (l) { return l.time !== targetTime; });
+        if (filtered.length !== laps.length || currentArrival === targetTime) {
           const rowValues = sanitizeRowForWrite_(headers, values[row]);
-          rowValues[arrivalCol] = '';
-          if (arrivalTsCol >= 0) rowValues[arrivalTsCol] = '';
+          const lastRemaining = filtered.length ? filtered[filtered.length - 1] : null;
+          rowValues[arrivalCol] = lastRemaining ? lastRemaining.time : '';
+          if (arrivalTsCol >= 0) rowValues[arrivalTsCol] = lastRemaining ? lastRemaining.timestamp : '';
+          if (lapsCol >= 0) rowValues[lapsCol] = filtered.length ? JSON.stringify(filtered) : '';
           if (versionCol >= 0) rowValues[versionCol] = Number(rowValues[versionCol] || 0) + 1;
           if (updatedAtCol >= 0) rowValues[updatedAtCol] = panamaIso_(new Date());
           if (updatedByCol >= 0) rowValues[updatedByCol] = data.deviceId || '';
@@ -920,6 +1033,7 @@ function getConfig_(ss, ctx) {
     raceName: map.raceName ? String(map.raceName) : (ctx.name || ''),
     raceDate: normalizeDateValue_(map.raceDate || ctx.date),
     heatStartTimes: heats || {},
+    lapsEnabled: map.lapsEnabled === 'true' || map.lapsEnabled === true,
     eventStats: eventStats
   };
 }
@@ -929,6 +1043,7 @@ function setConfig_(ss, ctx, data) {
   if (data.raceName !== undefined) map.raceName = String(data.raceName || '');
   if (data.raceDate !== undefined) map.raceDate = normalizeDateValue_(data.raceDate);
   if (data.heatStartTimes !== undefined) map.heatStartTimes = JSON.stringify(data.heatStartTimes || {});
+  if (data.lapsEnabled !== undefined) map.lapsEnabled = String(!!data.lapsEnabled);
   writeConfigMapBySheet_(ss, ctx.configSheet, map);
   if (data.raceName !== undefined || data.raceDate !== undefined) {
     updateRaceIndexMeta_(ss, ctx.id, map.raceName, map.raceDate);

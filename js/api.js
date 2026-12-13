@@ -212,7 +212,8 @@ export async function syncFromSheet(showLoadingState = false, forceFull = false)
         arrival_time: pending.arrival_time !== undefined ? pending.arrival_time : sr.arrival_time,
         arrival_timestamp: pending.arrival_timestamp !== undefined ? pending.arrival_timestamp : sr.arrival_timestamp,
         net_time: pending.net_time !== undefined ? pending.net_time : sr.net_time,
-        penalty_sec: pending.penalty_sec !== undefined ? pending.penalty_sec : sr.penalty_sec
+        penalty_sec: pending.penalty_sec !== undefined ? pending.penalty_sec : sr.penalty_sec,
+        laps: pending.laps !== undefined ? pending.laps : sr.laps
       };
     });
 
@@ -227,6 +228,7 @@ export async function syncFromSheet(showLoadingState = false, forceFull = false)
       raceName: incomingConfig.raceName || '',
       raceDate: incomingConfig.raceDate || '',
       heatStartTimes: sanitizedHeats,
+      lapsEnabled: incomingConfig.lapsEnabled !== undefined ? !!incomingConfig.lapsEnabled : !!state.raceConfig.lapsEnabled,
       eventStats: incomingConfig.eventStats || null
     };
 

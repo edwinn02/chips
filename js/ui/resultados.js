@@ -73,10 +73,17 @@ export function renderResults() {
   const teamFilter = document.getElementById('results-team-select')?.value || 'all';
   const excludeOverall = !!document.getElementById('exclude-overall-chk')?.checked;
 
-  const { filteredWithTime, filteredPending } = computeResults(
+  const { filteredWithTime, filteredPending, hasMultiLaps } = computeResults(
     state.runners,
     state.raceConfig.heatStartTimes,
-    { heatFilter, catFilter, genderFilter, teamFilter, excludeOverall }
+    {
+      heatFilter,
+      catFilter,
+      genderFilter,
+      teamFilter,
+      excludeOverall,
+      lapsMode: !!state.raceConfig.lapsEnabled
+    }
   );
 
   if (!filteredWithTime.length) {
@@ -86,7 +93,7 @@ export function renderResults() {
       <div class="table-scroll">
         <table class="results-table">
           <thead><tr>
-            <th>Pos.</th><th>Dorsal</th><th>Nombre</th><th>Heat</th><th>Categoría</th><th>Género</th><th>Tiempo</th>
+            <th>Pos.</th><th>Dorsal</th><th>Nombre</th><th>Heat</th><th>Categoría</th><th>Género</th>${hasMultiLaps ? '<th>Vueltas</th>' : ''}<th>Tiempo</th>
           </tr></thead>
           <tbody>
             ${filteredWithTime
@@ -108,6 +115,7 @@ export function renderResults() {
                     <td class="mono">${escapeHtml(entry.r.item || '—')}</td>
                     <td>${escapeHtml(entry.r.age_group || '—')}</td>
                     <td>${escapeHtml(entry.r.gender || '—')}</td>
+                    ${hasMultiLaps ? `<td class="mono" style="font-weight:700;">${entry.lapsCount}</td>` : ''}
                     <td class="time">${msToClock(entry.elapsedMs, true)}${penTag}</td>
                   </tr>
                 `;

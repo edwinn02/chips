@@ -35,9 +35,14 @@ import {
   startHeatNow,
   startAllHeatsNow,
   clearHeatStart,
+  setLapsModeEnabled,
+  syncLapsCheckboxesUI,
   renderArrivalList,
   renderQuickLog,
   registerArrivalNow,
+  addLapNow,
+  addLapManual,
+  removeLapAt,
   toggleArrivalEdit,
   saveArrivalManual,
   clearArrival,
@@ -224,6 +229,15 @@ function initEventDelegation() {
       case 'register-arrival-now':
         registerArrivalNow(bib, callbacks);
         break;
+      case 'add-lap-now':
+        addLapNow(bib, callbacks);
+        break;
+      case 'add-lap-manual':
+        addLapManual(bib, callbacks);
+        break;
+      case 'remove-lap':
+        removeLapAt(bib, btn.dataset.lapIdx, callbacks);
+        break;
       case 'toggle-arrival-edit':
         toggleArrivalEdit(bib);
         break;
@@ -286,11 +300,23 @@ document.addEventListener('DOMContentLoaded', () => {
     showToast('Logo removido');
   });
 
-  // Módulo de cronometraje y sonido
+  // Módulo de cronometraje, vueltas y sonido
   document.getElementById('toggle-timing').addEventListener('change', e => {
     persistTimingEnabled(e.target.checked);
     updateTimingModuleUI();
   });
+  const onLapsToggle = e => {
+    setLapsModeEnabled(e.target.checked, {
+      onAfterUpdate: () => {
+        renderArrivalList();
+        renderQuickLog();
+        renderResults();
+      }
+    });
+  };
+  document.getElementById('toggle-laps-llegadas')?.addEventListener('change', onLapsToggle);
+  document.getElementById('toggle-laps-config')?.addEventListener('change', onLapsToggle);
+  syncLapsCheckboxesUI();
   document.getElementById('btn-toggle-sound').addEventListener('click', () => {
     persistSoundEnabled(!state.soundEnabled);
     updateSoundButtonUI();

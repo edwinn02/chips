@@ -20,6 +20,7 @@ import {
   panamaParts,
   getElapsedMs,
   getElapsedSeconds,
+  getRunnerLapSplits,
   computeResults
 } from '../js/timing.js';
 import { buildHeaderMap, validateImportRows } from '../js/importer.js';
@@ -30,7 +31,7 @@ import {
   getDuplicateBibKeys,
   computeRoundRankings
 } from '../js/ui/cronometro.js';
-import { runnersCacheKeyFor, configCacheKeyFor, revCacheKeyFor } from '../js/state.js';
+import { runnersCacheKeyFor, configCacheKeyFor, revCacheKeyFor, parseRunnerLaps } from '../js/state.js';
 
 test('escapeHtml protege contra XSS y comillas en nombres', () => {
   assert.equal(escapeHtml("O'Connor"), 'O&#39;Connor');
@@ -187,6 +188,39 @@ test('formatStopwatchMs y findRunnerByBib resuelven dorsales exactos y con ceros
 
   const bySum = computeRoundRankings(multiLaps, sample, 'sum');
   assert.equal(bySum.rows[0].bib, '7');    // #7 gana por suma total (117s < 120s)
+});
+
+test('Modo Vueltas calcula parciales por vuelta y ordena por más vueltas y menor tiempo total', () => {
+  const heatStartTimes = { 'Circuito': '08:00:00.00' };
+  const lapsA = parseRunnerLaps(JSON.stringify([
+    { time: '08:10:00.00' },
+    { time: '08:21:00.00' },
+    { time: '08:31:30.00' }
+  ]));
+  const lapsB = parseRunnerLaps(JSON.stringify([
+    { time: '08:09:00.00' },
+    { time: '08:19:00.00' }
+  ]));
+  const lapsC = parseRunnerLaps(JSON.stringify([
+    { time: '08:10:30.00' },
+    { time: '08:20:30.00' },
+    { time: '08:30:45.00' }
+  ]));
+
+  const rA = { bib: '1', item: 'Circuito', gender: 'M', age_group: 'Elite', arrival_time: '08:31:30.00', laps: lapsA };
+  const rB = { bib: '2', item: 'Circuito', gender: 'M', age_group: 'Elite', arrival_time: '08:19:00.00', laps: lapsB };
+  const rC = { bib: '3', item: 'Circuito', gender: 'M', age_group: 'Elite', arrival_time: '08:30:45.00', laps: lapsC };
+
+  const splitsA = getRunnerLapSplits(rA, heatStartTimes);
+  assert.equal(splitsA.length, 3);
+  assert.equal(splitsA[0].splitMs, 600000);  // 10:00
+  assert.equal(splitsA[1].splitMs, 660000);  // 11:00
+  assert.equal(splitsA[2].splitMs, 630000);  // 10:30
+
+  const ranked = computeResults([rA, rB, rC], heatStartTimes, { lapsMode: true });
+  assert.equal(ranked.hasMultiLaps, true);
+  // #3 (3 vueltas, 30:45) > #1 (3 vueltas, 31:30) > #2 (2 vueltas, 19:00)
+  assert.deepEqual(ranked.filteredWithTime.map(x => x.r.bib), ['3', '1', '2']);
 });
 
 test('Claves de caché multi-carrera conservan compatibilidad con default y aíslan carreras nuevas', () => {

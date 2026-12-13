@@ -216,25 +216,47 @@ export async function saveQuickEntryFromModal({ onAfterUpdate } = {}) {
   }
 
   // Aplicar cambio localmente para respuesta inmediata
+  const lapsMode = !!state.raceConfig.lapsEnabled;
   if (oldBib) {
     const oldRunner = state.runners.find(r => r.bib === oldBib);
-    if (oldRunner && oldRunner.arrival_time === entry.time) {
-      oldRunner.arrival_time = '';
-      oldRunner.arrival_timestamp = '';
+    if (oldRunner) {
+      const remaining = (oldRunner.laps || []).filter(l => l.time !== entry.time);
+      if (remaining.length !== (oldRunner.laps || []).length || oldRunner.arrival_time === entry.time) {
+        oldRunner.laps = remaining;
+        const last = remaining.length ? remaining[remaining.length - 1] : null;
+        oldRunner.arrival_time = last ? last.time : '';
+        oldRunner.arrival_timestamp = last ? last.timestamp : '';
+      }
     }
   }
 
   const targetRunner = state.runners.find(r => r.bib === newBib);
   let localOfficial = false;
-  if (targetRunner && !targetRunner.arrival_time) {
-    targetRunner.arrival_time = entry.time;
-    targetRunner.arrival_timestamp = entry.recorded_at || '';
-    localOfficial = true;
+  let assignedLapNum = 0;
+  if (targetRunner) {
+    if (lapsMode) {
+      const nextLaps = Array.isArray(targetRunner.laps) ? [...targetRunner.laps] : [];
+      nextLaps.push({ time: entry.time, timestamp: entry.recorded_at || '' });
+      nextLaps.sort((a, b) => (a.time || '').localeCompare(b.time || ''));
+      const latest = nextLaps[nextLaps.length - 1];
+      targetRunner.laps = nextLaps;
+      targetRunner.arrival_time = latest.time;
+      targetRunner.arrival_timestamp = latest.timestamp;
+      localOfficial = true;
+      assignedLapNum = nextLaps.length;
+    } else if (!targetRunner.arrival_time) {
+      targetRunner.laps = [{ time: entry.time, timestamp: entry.recorded_at || '' }];
+      targetRunner.arrival_time = entry.time;
+      targetRunner.arrival_timestamp = entry.recorded_at || '';
+      localOfficial = true;
+      assignedLapNum = 1;
+    }
   }
 
   entry.bib = newBib;
   entry.matched = !!targetRunner;
   entry.was_official = localOfficial;
+  if (assignedLapNum) entry.lapNumber = assignedLapNum;
   entry.runnerName = targetRunner ? fullName(targetRunner) : '';
   persistRunnersAndConfig();
   playFeedback('ok');
@@ -253,7 +275,8 @@ export async function saveQuickEntryFromModal({ onAfterUpdate } = {}) {
       oldBib,
       newBib,
       time: entry.time,
-      recordedAt: entry.recorded_at || ''
+      recordedAt: entry.recorded_at || '',
+      lapsMode
     },
     { description: oldBib ? `Corrección ${oldBib} → ${newBib}` : `Asignar dorsal ${newBib}` }
   );
@@ -280,10 +303,15 @@ export async function deleteQuickEntryFromModal({ onAfterUpdate } = {}) {
   let clearedLocal = false;
   if (bib) {
     const runner = state.runners.find(r => r.bib === bib);
-    if (runner && runner.arrival_time === entry.time) {
-      runner.arrival_time = '';
-      runner.arrival_timestamp = '';
-      clearedLocal = true;
+    if (runner) {
+      const remaining = (runner.laps || []).filter(l => l.time !== entry.time);
+      if (remaining.length !== (runner.laps || []).length || runner.arrival_time === entry.time) {
+        runner.laps = remaining;
+        const last = remaining.length ? remaining[remaining.length - 1] : null;
+        runner.arrival_time = last ? last.time : '';
+        runner.arrival_timestamp = last ? last.timestamp : '';
+        clearedLocal = true;
+      }
     }
   }
 
