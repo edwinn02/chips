@@ -266,7 +266,8 @@ export function exportPodiumPdf() {
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(10.5);
     entries.forEach((entry, idx) => {
-      ensureSpace(18);
+      const splits = hasMultiLaps ? getRunnerLapSplits(entry.r, heatTimes) : [];
+      ensureSpace(splits.length ? 30 : 18);
       const posLabel = `${idx + 1}°`;
       const nameStr = fullName(entry.r) || '(sin nombre)';
       const teamStr = entry.r.team ? ` · ${entry.r.team}` : '';
@@ -283,7 +284,24 @@ export function exportPodiumPdf() {
       doc.setFont('helvetica', 'bold');
       doc.text(timeStr, pageWidth - marginX, y, { align: 'right' });
       doc.setFont('helvetica', 'normal');
-      y += 17;
+      y += 14;
+
+      if (hasMultiLaps && splits.length) {
+        const lapDetails = splits
+          .map(sp => {
+            const t = sp.splitMs !== null && sp.splitMs >= 0 ? msToClock(sp.splitMs, true) : sp.time;
+            return `V${sp.lapNum}: ${t}`;
+          })
+          .join('  |  ');
+        doc.setFontSize(8.5);
+        doc.setTextColor(95);
+        doc.text(lapDetails.slice(0, 92), marginX + 82, y);
+        doc.setTextColor(0);
+        doc.setFontSize(10.5);
+        y += 13;
+      } else {
+        y += 3;
+      }
     });
     y += 10;
   }

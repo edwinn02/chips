@@ -1,6 +1,6 @@
 import { state } from '../state.js';
 import { escapeHtml, fullName } from '../utils.js';
-import { computeResults, msToClock } from '../timing.js';
+import { computeResults, getRunnerLapSplits, msToClock } from '../timing.js';
 import { getUniqueHeats } from './configView.js';
 
 export function getUniqueCategories() {
@@ -89,11 +89,19 @@ export function renderResults() {
   if (!filteredWithTime.length) {
     wrap.innerHTML = `<div class="empty-state"><div class="display">Aún no hay tiempos calculados</div><p>Inicia la salida del heat y registra llegadas para ver posiciones al instante.</p></div>`;
   } else {
+    const heatTimes = state.raceConfig.heatStartTimes || {};
+    const maxLaps = hasMultiLaps
+      ? filteredWithTime.reduce((m, e) => Math.max(m, e.lapsCount || 0), 0)
+      : 0;
+    const lapHeaders = maxLaps > 0
+      ? Array.from({ length: maxLaps }, (_, idx) => `<th>Vuelta ${idx + 1}</th>`).join('')
+      : '';
+
     wrap.innerHTML = `
       <div class="table-scroll">
         <table class="results-table">
           <thead><tr>
-            <th>Pos.</th><th>Dorsal</th><th>Nombre</th><th>Heat</th><th>Categoría</th><th>Género</th>${hasMultiLaps ? '<th>Vueltas</th>' : ''}<th>Tiempo</th>
+            <th>Pos.</th><th>Dorsal</th><th>Nombre</th><th>Heat</th><th>Categoría</th><th>Género</th>${hasMultiLaps ? '<th>Vueltas</th>' : ''}${lapHeaders}<th>${hasMultiLaps ? 'Tiempo Total' : 'Tiempo'}</th>
           </tr></thead>
           <tbody>
             ${filteredWithTime
@@ -107,6 +115,17 @@ export function renderResults() {
                 const penTag = penSec > 0
                   ? ` <span class="sw-pen-tag">+${penSec}s</span>`
                   : '';
+                const splits = maxLaps > 0 ? getRunnerLapSplits(entry.r, heatTimes) : [];
+                const lapCells = maxLaps > 0
+                  ? Array.from({ length: maxLaps }, (_, idx) => {
+                      const sp = splits[idx];
+                      if (!sp) return `<td class="mono" style="color:var(--text-dim);">—</td>`;
+                      const val = sp.splitMs !== null && sp.splitMs >= 0
+                        ? msToClock(sp.splitMs, true)
+                        : escapeHtml(sp.time);
+                      return `<td class="mono">${val}</td>`;
+                    }).join('')
+                  : '';
                 return `
                   <tr>
                     <td class="pos${medalClass}">${pos}</td>
@@ -116,6 +135,7 @@ export function renderResults() {
                     <td>${escapeHtml(entry.r.age_group || '—')}</td>
                     <td>${escapeHtml(entry.r.gender || '—')}</td>
                     ${hasMultiLaps ? `<td class="mono" style="font-weight:700;">${entry.lapsCount}</td>` : ''}
+                    ${lapCells}
                     <td class="time">${msToClock(entry.elapsedMs, true)}${penTag}</td>
                   </tr>
                 `;

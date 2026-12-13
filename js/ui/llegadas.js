@@ -450,6 +450,7 @@ async function persistRunnerArrivalAndLaps(r, description, { onAfterUpdate } = {
     ...state.pendingLocalEdits[r.bib],
     arrival_time: r.arrival_time,
     arrival_timestamp: r.arrival_timestamp,
+    net_time: r.net_time || '',
     laps: r.laps,
     expectedVersion: r.version || 0,
     updatedAt: Date.now()
@@ -466,6 +467,7 @@ async function persistRunnerArrivalAndLaps(r, description, { onAfterUpdate } = {
         bib: r.bib,
         arrival_time: r.arrival_time,
         arrival_timestamp: r.arrival_timestamp,
+        net_time: r.net_time || '',
         laps: r.laps,
         expectedVersion: (r.version || 0) + countQueuedVersionBumps(r.bib)
       }),
@@ -508,6 +510,7 @@ export async function addLapValue(bib, timeStr, callbacks = {}) {
   r.laps = currentLaps;
   r.arrival_time = latest.time;
   r.arrival_timestamp = latest.timestamp;
+  r.net_time = '';
 
   playFeedback('ok');
   const ok = await persistRunnerArrivalAndLaps(r, `Vuelta ${currentLaps.length} dorsal ${r.bib}`, callbacks);
@@ -734,12 +737,14 @@ export function quickRegisterArrival({ onAfterUpdate } = {}) {
       localRunner.laps = nextLaps;
       localRunner.arrival_time = time;
       localRunner.arrival_timestamp = arrivalTs;
+      localRunner.net_time = '';
       optimisticLapNum = nextLaps.length;
       setOptimistic = true;
     } else if (!localRunner.arrival_time) {
       localRunner.laps = [{ time, timestamp: arrivalTs }];
       localRunner.arrival_time = time;
       localRunner.arrival_timestamp = arrivalTs;
+      localRunner.net_time = '';
       optimisticLapNum = 1;
       setOptimistic = true;
     }

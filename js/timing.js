@@ -133,17 +133,24 @@ function findHeatStart(item, heatStartTimes) {
 export function getElapsedMs(runner, heatStartTimes) {
   if (!runner) return null;
 
-  // Prioridad 1: tiempo neto directo del Cronómetro (ya incluye cualquier penalidad aplicada)
-  if (runner.net_time) {
+  const hasMultiLapRecords = Array.isArray(runner.laps) && runner.laps.length > 1;
+
+  // Prioridad 1: tiempo neto directo del Cronómetro (siempre que no haya múltiples vueltas registradas en Llegadas)
+  if (runner.net_time && !hasMultiLapRecords) {
     const netMs = timeStrToMs(runner.net_time);
     if (netMs !== null && netMs >= 0) return netMs;
   }
 
-  if (!runner.arrival_time) return null;
+  const latestArrival =
+    Array.isArray(runner.laps) && runner.laps.length
+      ? runner.laps[runner.laps.length - 1].time
+      : runner.arrival_time;
+  if (!latestArrival) return null;
+
   const heatStart = findHeatStart(runner.item, heatStartTimes);
   if (!heatStart) return null;
 
-  const arrivalMs = timeStrToMs(runner.arrival_time);
+  const arrivalMs = timeStrToMs(latestArrival);
   const startMs = timeStrToMs(heatStart);
   if (arrivalMs === null || startMs === null) return null;
 

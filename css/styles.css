@@ -1288,7 +1288,8 @@ body.tv-mode .tv-exit-btn {
   .results-table th,
   .results-table td {
     border-bottom: 1px solid #ddd;
-    padding: 6px;
+    padding: 5px 6px;
+    font-size: 11.5px;
   }
 
   .results-table .pos {
