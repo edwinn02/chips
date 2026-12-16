@@ -1,5 +1,10 @@
 import { state } from '../state.js';
-import { parseVoiceTranscript, createVoiceDeduplicator } from '../voice.js';
+import {
+  parseVoiceTranscript,
+  consumeCommittedPrefix,
+  unglueBibAgainstRoster,
+  createVoiceDeduplicator
+} from '../voice.js';
 import {
   findLocalRunnerByBib,
   quickRegisterArrival,
@@ -27,11 +32,25 @@ function createVoiceController({ ids, onRegisterBib, onCaptureBlank, onAfterUpda
   let recognition = null;
   let isListening = false;
   let restartTimer = null;
+  let interimCommitTimer = null;
+  let activeResultIndex = -1;
+  let committedDigits = '';
+  let committedCommand = false;
+  let pendingInterimText = '';
   let consecutiveErrors = 0;
   let wakeLockSentinel = null;
   let onlyKnownBibs = false;
   let ttsEnabled = false;
   let lastRegisteredText = '';
+
+  function resetSegmentTracker() {
+    clearTimeout(interimCommitTimer);
+    interimCommitTimer = null;
+    activeResultIndex = -1;
+    committedDigits = '';
+    committedCommand = false;
+    pendingInterimText = '';
+  }
 
   function loadPrefs() {
     try {
@@ -128,16 +147,20 @@ function createVoiceController({ ids, onRegisterBib, onCaptureBlank, onAfterUpda
     }
   }
 
-  function processFinalTranscript(transcript) {
+  function commitTranscriptSegment(transcript, isFinal) {
     const { bibs, command } = parseVoiceTranscript(transcript);
 
     if (command === 'stop') {
+      if (committedCommand || committedDigits) return;
+      committedCommand = true;
       stop(false);
       showToast('Dictado por voz detenido por comando');
       return;
     }
 
     if (command === 'capture') {
+      if (committedCommand || committedDigits) return;
+      committedCommand = true;
       onCaptureBlank({ onAfterUpdate });
       lastRegisteredText = 'Tiempo capturado sin dorsal';
       setTranscriptUI(`"${transcript}" → Tiempo capturado sin dorsal`, false);
@@ -147,15 +170,29 @@ function createVoiceController({ ids, onRegisterBib, onCaptureBlank, onAfterUpda
     }
 
     if (!bibs.length) {
-      setTranscriptUI(`Escuchado: "${transcript}" (sin dorsal detectado)`, false);
+      if (isFinal && !committedDigits && !committedCommand) {
+        setTranscriptUI(`Escuchado: "${transcript}" (sin dorsal detectado)`, false);
+      }
       return;
+    }
+
+    const unconsumed = consumeCommittedPrefix(bibs, committedDigits);
+    if (!unconsumed.length) return;
+
+    committedDigits += unconsumed.join('');
+
+    const expandedBibs = [];
+    for (const rawBib of unconsumed) {
+      for (const b of unglueBibAgainstRoster(rawBib, state.runners)) {
+        expandedBibs.push(b);
+      }
     }
 
     const registeredList = [];
     const ignoredUnknown = [];
     const ignoredDup = [];
 
-    for (const spokenBib of bibs) {
+    for (const spokenBib of expandedBibs) {
       const matched = findLocalRunnerByBib(spokenBib);
 
       if (onlyKnownBibs && state.runners.length > 0 && !matched) {
@@ -206,6 +243,7 @@ function createVoiceController({ ids, onRegisterBib, onCaptureBlank, onAfterUpda
 
   function startRecognitionSession() {
     if (!SpeechRecognitionApi || !isListening) return;
+    resetSegmentTracker();
 
     try {
       recognition = new SpeechRecognitionApi();
@@ -220,19 +258,47 @@ function createVoiceController({ ids, onRegisterBib, onCaptureBlank, onAfterUpda
       };
 
       recognition.onresult = event => {
-        let interimText = '';
+        clearTimeout(interimCommitTimer);
+        interimCommitTimer = null;
+
+        let latestInterim = '';
         for (let i = event.resultIndex; i < event.results.length; i++) {
           const res = event.results[i];
           const text = (res[0] && res[0].transcript ? res[0].transcript : '').trim();
           if (!text) continue;
+
+          if (i !== activeResultIndex) {
+            activeResultIndex = i;
+            committedDigits = '';
+            committedCommand = false;
+            pendingInterimText = '';
+          }
+
           if (res.isFinal) {
-            processFinalTranscript(text);
+            commitTranscriptSegment(text, true);
+            activeResultIndex = -1;
+            committedDigits = '';
+            committedCommand = false;
+            pendingInterimText = '';
           } else {
-            interimText += (interimText ? ' ' : '') + text;
+            latestInterim = text;
+            pendingInterimText = text;
           }
         }
-        if (interimText) {
-          setTranscriptUI(`Oyendo: "${interimText}…"`, true);
+
+        if (latestInterim) {
+          const parsed = parseVoiceTranscript(latestInterim);
+          const previewBibs = consumeCommittedPrefix(parsed.bibs, committedDigits);
+          const previewText = previewBibs.length ? previewBibs.join(', ') : latestInterim;
+          setTranscriptUI(`Oyendo: "${previewText}…"`, true);
+
+          // Confirmar tras pausa corta (550ms) para evitar que Chrome pegue dorsales seguidos ("1", "2", "3" -> "123")
+          const snapshot = latestInterim;
+          interimCommitTimer = setTimeout(() => {
+            if (isListening && pendingInterimText === snapshot) {
+              commitTranscriptSegment(snapshot, false);
+            }
+          }, 550);
         }
       };
 
@@ -311,6 +377,7 @@ function createVoiceController({ ids, onRegisterBib, onCaptureBlank, onAfterUpda
 
   function stop(silent = false) {
     clearTimeout(restartTimer);
+    resetSegmentTracker();
     const wasActive = isListening;
     isListening = false;
     if (activeController === controller) activeController = null;

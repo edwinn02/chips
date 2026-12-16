@@ -34,7 +34,12 @@ import {
   computeRoundRankings
 } from '../js/ui/cronometro.js';
 import { runnersCacheKeyFor, configCacheKeyFor, revCacheKeyFor, parseRunnerLaps } from '../js/state.js';
-import { parseVoiceTranscript, createVoiceDeduplicator } from '../js/voice.js';
+import {
+  parseVoiceTranscript,
+  consumeCommittedPrefix,
+  unglueBibAgainstRoster,
+  createVoiceDeduplicator
+} from '../js/voice.js';
 
 test('escapeHtml protege contra XSS y comillas en nombres', () => {
   assert.equal(escapeHtml("O'Connor"), 'O&#39;Connor');
@@ -361,6 +366,22 @@ test('parseVoiceTranscript interpreta dorsales hablados en español, dígitos, c
   assert.equal(dedup.shouldAccept('0104', 3000), false);
   assert.equal(dedup.shouldAccept('218', 3000), true);
   assert.equal(dedup.shouldAccept('104', 5500), true);
+
+  // Evitar concatenación cuando Chrome pega "1" -> "12" -> "123" entre pausas cortas
+  assert.deepEqual(consumeCommittedPrefix(['1'], ''), ['1']);
+  assert.deepEqual(consumeCommittedPrefix(['12'], '1'), ['2']);
+  assert.deepEqual(consumeCommittedPrefix(['123'], '12'), ['3']);
+  assert.deepEqual(consumeCommittedPrefix(['123'], '123'), []);
+  assert.deepEqual(consumeCommittedPrefix(['15', '23'], '15'), ['23']);
+  assert.deepEqual(consumeCommittedPrefix(['1523'], '15'), ['23']);
+
+  // Separar dígitos pegados contra la base cuando "123" excede el rango real de la carrera
+  const smallRoster = [{ bib: '1' }, { bib: '2' }, { bib: '3' }, { bib: '15' }];
+  assert.deepEqual(unglueBibAgainstRoster('123', smallRoster), ['1', '2', '3']);
+  assert.deepEqual(unglueBibAgainstRoster('15', smallRoster), ['15']);
+
+  const bigRoster = [{ bib: '1' }, { bib: '2' }, { bib: '3' }, { bib: '123' }];
+  assert.deepEqual(unglueBibAgainstRoster('123', bigRoster), ['123']);
 });
 
 test('Punto de Control calcula tiempo parcial y detecta corredores que llegaron sin PC', () => {

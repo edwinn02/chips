@@ -228,6 +228,85 @@ export function parseVoiceTranscript(rawTranscript) {
 }
 
 /**
+ * Resta del inicio de `bibs` los dígitos que ya fueron confirmados en el mismo
+ * segmento de reconocimiento (`committedDigits`), para que cuando Chrome/Android
+ * concatena "1" -> "12" -> "123" entre pausas cortas, solo devuelva el dorsal nuevo ("2", "3").
+ */
+export function consumeCommittedPrefix(bibs, committedDigits = '') {
+  if (!Array.isArray(bibs) || !bibs.length) return [];
+  const prefix = String(committedDigits || '');
+  if (!prefix) return [...bibs];
+
+  let pos = 0;
+  const remaining = [];
+
+  for (const raw of bibs) {
+    const token = String(raw || '');
+    if (!token) continue;
+
+    if (pos >= prefix.length) {
+      remaining.push(token);
+      continue;
+    }
+
+    const leftPrefix = prefix.slice(pos);
+    if (leftPrefix.startsWith(token)) {
+      // Este dorsal completo ya fue registrado antes en la misma frase
+      pos += token.length;
+    } else if (token.startsWith(leftPrefix)) {
+      // Google pegó el dorsal nuevo al anterior (ej: "1" ya confirmado + "2" -> "12")
+      const suffix = token.slice(leftPrefix.length);
+      pos = prefix.length;
+      if (suffix && !/^0+$/.test(suffix)) {
+        remaining.push(suffix);
+      }
+    } else {
+      // El motor de voz reescribió la frase; dejar el resto para que el deduplicador filtre
+      pos = prefix.length;
+      remaining.push(token);
+    }
+  }
+
+  return remaining;
+}
+
+/**
+ * Si el motor de voz pegó varios dorsales pequeños en una sola cadena sin pausa
+ * (ej. "123" cuando la carrera solo tiene dorsales de 1-2 dígitos y "123" no existe),
+ * separa los dígitos cuando todos existen en la base cargada.
+ */
+export function unglueBibAgainstRoster(bib, runners = []) {
+  const clean = String(bib || '').trim();
+  if (!clean || !Array.isArray(runners) || !runners.length) return [clean].filter(Boolean);
+  if (!/^\d{2,4}$/.test(clean)) return [clean];
+
+  const bibNumSet = new Set();
+  let maxDigits = 0;
+  for (const r of runners) {
+    const rb = String((r && r.bib) || '').trim();
+    if (/^\d+$/.test(rb)) {
+      const normalized = String(parseInt(rb, 10));
+      bibNumSet.add(normalized);
+      if (normalized.length > maxDigits) maxDigits = normalized.length;
+    }
+  }
+
+  const asNum = String(parseInt(clean, 10));
+  if (bibNumSet.has(asNum)) return [clean];
+
+  // Solo separar si excede la longitud máxima de dorsales de la carrera
+  // y cada dígito individual corresponde a un corredor real en la base
+  if (clean.length > maxDigits) {
+    const chars = clean.split('');
+    if (chars.every(ch => ch !== '0' && bibNumSet.has(ch))) {
+      return chars;
+    }
+  }
+
+  return [clean];
+}
+
+/**
  * Filtro anti-eco / repetición corta por dorsal (ej. 4 segundos).
  */
 export function createVoiceDeduplicator(cooldownMs = 4000) {
