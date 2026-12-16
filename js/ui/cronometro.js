@@ -301,8 +301,8 @@ function captureIsoToPanamaClock(iso) {
 
 function buildRunnerDisplayHtml(bibValue, matched, isDup, isSynced, roundNum) {
   const clean = String(bibValue || '').trim();
-  const dupBadge = isDup ? `<span class="sw-dup-badge">⚠ Repetido en R${roundNum}</span>` : '';
-  const syncBadge = isSynced ? `<span class="sw-sync-badge">☁ En Resultados</span>` : '';
+  const dupBadge = isDup ? `<span class="sw-dup-badge">Repetido en R${roundNum}</span>` : '';
+  const syncBadge = isSynced ? `<span class="sw-sync-badge">En Resultados</span>` : '';
 
   if (!clean) {
     return `<span class="sw-name-empty">Escribe el dorsal para mostrar el participante</span>`;
@@ -352,8 +352,8 @@ function updateSyncButtonLabel() {
   if (!syncBtn) return;
   const pendingCount = sw.laps.filter(l => !l.synced && findRunnerByBib(l.bib)).length;
   syncBtn.textContent = pendingCount > 0
-    ? `☁ Guardar en Resultados (${pendingCount})`
-    : '☁ Guardar en Resultados';
+    ? `Guardar en Resultados (${pendingCount})`
+    : 'Guardar en Resultados';
 }
 
 function updateUndoButtonUI() {
@@ -406,14 +406,14 @@ export function updateStopwatchButtons() {
   const autoChk = document.getElementById('chk-sw-auto-reset');
 
   if (toggleBtn) {
-    toggleBtn.textContent = sw.running ? '⏸ Pausar' : (sw.accumulatedMs > 0 ? '▶ Reanudar' : '▶ Iniciar');
+    toggleBtn.textContent = sw.running ? 'Pausar' : (sw.accumulatedMs > 0 ? 'Reanudar' : 'Iniciar');
     toggleBtn.classList.toggle('is-running', sw.running);
   }
   if (markBtn) {
     markBtn.classList.toggle('is-ready', sw.running);
     markBtn.textContent = sw.autoResetOnMark
-      ? (sw.running ? '🏁 Finalizar pasada' : '▶ Iniciar / Marcar')
-      : '🏁 Marcar tiempo';
+      ? (sw.running ? 'Finalizar pasada' : 'Iniciar / Marcar')
+      : 'Marcar tiempo';
   }
   if (modeSel) modeSel.value = sw.viewMode;
   if (autoChk) autoChk.checked = sw.autoResetOnMark;
@@ -456,7 +456,7 @@ export function nextStopwatchRound() {
   updateStopwatchButtons();
   updateDisplayNodes();
   renderStopwatchLaps();
-  showToast(`✓ Cambiado a Ronda ${sw.round} (todas las marcas de rondas anteriores siguen guardadas)`);
+  showToast(`Cambiado a Ronda ${sw.round} (todas las marcas de rondas anteriores siguen guardadas)`);
 }
 
 export function prevStopwatchRound() {
@@ -498,7 +498,7 @@ export function toggleStopwatch() {
 export function markStopwatchLap() {
   if (!sw.running && sw.accumulatedMs === 0) {
     toggleStopwatch();
-    showToast(`▶ Ronda ${sw.round} iniciada · presiona Espacio al cruzar la meta`);
+    showToast(`Ronda ${sw.round} iniciada · presiona Espacio al cruzar la meta`);
     return;
   }
 
@@ -749,7 +749,7 @@ export async function syncStopwatchToSheets({ onAfterSync } = {}) {
 
   if (!state.gasUrl) {
     playFeedback('ok');
-    showToast(`✓ ${entries.length} corredor(es) guardados en Resultados locales (${modeLabel})`);
+    showToast(`${entries.length} corredor(es) guardados en Resultados locales (${modeLabel})`);
     return;
   }
 
@@ -761,9 +761,9 @@ export async function syncStopwatchToSheets({ onAfterSync } = {}) {
     );
     playFeedback('ok');
     if (result && result.queued) {
-      showToast(`✓ ${entries.length} tiempo(s) guardados (${modeLabel}) y encolados para Google Sheets`);
+      showToast(`${entries.length} tiempo(s) guardados (${modeLabel}) y encolados para Google Sheets`);
     } else {
-      showToast(`☁ ${result.updatedCount || entries.length} corredor(es) sincronizados (${modeLabel})`);
+      showToast(`${result.updatedCount || entries.length} corredor(es) sincronizados (${modeLabel})`);
     }
   } catch (err) {
     if (err.serverRejected && err.message && err.message.includes('Acción no reconocida')) {
@@ -922,7 +922,7 @@ export function renderStopwatchLaps() {
             <div class="sw-lap-total mono" data-sw-total-id="${safeId}">${formatStopwatchMs(effectiveMs)}</div>
             <div class="sw-lap-split mono" data-sw-sub-id="${safeId}">${buildTimeSubHtml(lap)}</div>
           </div>
-          <button type="button" class="btn btn-sm btn-ghost sw-lap-del" data-action="sw-delete-lap" data-lap-id="${safeId}" title="Eliminar marca">✕</button>
+          <button type="button" class="btn btn-sm btn-ghost sw-lap-del" data-action="sw-delete-lap" data-lap-id="${safeId}" title="Eliminar marca">×</button>
         </div>
       `;
     })

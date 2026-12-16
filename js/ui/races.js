@@ -136,7 +136,7 @@ export async function createNewRaceFromModal({ onSwitched } = {}) {
   closeNewRaceModal();
   if (createdRace) {
     await selectRace(createdRace.id, { onSwitched });
-    showToast(`✓ Carrera "${createdRace.name}" creada y lista para cargar participantes`);
+    showToast(`Carrera "${createdRace.name}" creada y lista para cargar participantes`);
   }
 }
 

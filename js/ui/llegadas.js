@@ -39,7 +39,7 @@ export async function setLapsModeEnabled(enabled, { onAfterUpdate } = {}) {
 
   showToast(
     flag
-      ? '🔁 Modo Vueltas activado: cada corredor puede registrar múltiples pasos'
+      ? 'Modo Vueltas activado: cada corredor puede registrar múltiples pasos'
       : 'Modo llegada única activado'
   );
 
@@ -99,8 +99,8 @@ export function renderLiveHeatsPanel() {
           <div class="heat-live-actions">
             ${
               !isRunning
-                ? `<button class="btn btn-sm btn-primary" data-action="start-heat-now" data-heat="${safeHeat}">▶ Dar salida ahora</button>`
-                : `<button class="btn btn-sm btn-ghost" data-action="restart-heat" data-heat="${safeHeat}">↺ Reiniciar</button>`
+                ? `<button class="btn btn-sm btn-accent" data-action="start-heat-now" data-heat="${safeHeat}">Dar salida ahora</button>`
+                : `<button class="btn btn-sm btn-ghost" data-action="restart-heat" data-heat="${safeHeat}">Reiniciar</button>`
             }
           </div>
         </div>
@@ -146,7 +146,7 @@ export async function startHeatNow(heat, { onAfterUpdate } = {}) {
   renderLiveHeatsPanel();
   if (onAfterUpdate) onAfterUpdate();
 
-  showToast(`▶ Salida registrada para ${heat}: ${startStr}`);
+  showToast(`Salida registrada para ${heat}: ${startStr}`);
   if (state.gasUrl) {
     await submitOperation(
       'setConfig',
@@ -181,7 +181,7 @@ export async function startAllHeatsNow({ onAfterUpdate } = {}) {
   renderLiveHeatsPanel();
   if (onAfterUpdate) onAfterUpdate();
 
-  showToast(`▶ Salida simultánea registrada (${heats.length} heats): ${startStr}`);
+  showToast(`Salida simultánea registrada (${heats.length} heats): ${startStr}`);
   if (state.gasUrl) {
     await submitOperation(
       'setConfig',
@@ -274,7 +274,7 @@ export function renderArrivalList() {
         let statusLine;
         if (r.arrival_time && elapsedMs !== null) {
           if (elapsedMs < 0) {
-            statusLine = `Último paso <span class="mono">${escapeHtml(r.arrival_time)}</span> · <span class="elapsed-tag" style="color:var(--red);">⚠ Hora de llegada anterior a la salida</span>`;
+            statusLine = `Último paso <span class="mono">${escapeHtml(r.arrival_time)}</span> · <span class="elapsed-tag" style="color:var(--red);">Hora de llegada anterior a la salida</span>`;
           } else {
             statusLine = `${showLapsUI ? 'Último paso' : 'Llegó a las'} <span class="mono">${escapeHtml(r.arrival_time)}</span> · tiempo ${showLapsUI ? 'total' : 'neto'} <span class="elapsed-tag">${msToClock(elapsedMs, true)}</span>`;
           }
@@ -314,8 +314,8 @@ export function renderArrivalList() {
 
         const actionsHtml = showLapsUI
           ? `
-            <button class="btn btn-sm btn-green" data-action="add-lap-now" data-bib="${safeBib}">＋ Vuelta ahora</button>
-            <button class="btn btn-sm btn-ghost" data-action="toggle-arrival-edit" data-bib="${safeBib}">${editOpen ? 'Cerrar' : '＋ Hora manual'}</button>
+            <button class="btn btn-sm btn-green" data-action="add-lap-now" data-bib="${safeBib}">+ Vuelta ahora</button>
+            <button class="btn btn-sm btn-ghost" data-action="toggle-arrival-edit" data-bib="${safeBib}">${editOpen ? 'Cerrar' : '+ Hora manual'}</button>
             ${lapsCount > 0 ? `<button class="btn btn-sm btn-red" data-action="clear-arrival" data-bib="${safeBib}">Borrar todas</button>` : ''}
           `
           : `
@@ -377,7 +377,7 @@ export function renderQuickLog() {
       if (!bibStr) {
         return `
           <div class="quick-log-row unassigned">
-            <span class="qicon">⏱</span>
+            <span class="qicon mono">--</span>
             <span class="qtime">${safeTime}</span>
             <span class="qbib mono">S/N</span>
             <span class="qname">Tiempo capturado · pendiente asignar dorsal</span>
@@ -402,7 +402,7 @@ export function renderQuickLog() {
       if (entry.error) {
         return `
           <div class="quick-log-row miss">
-            <span class="qicon">✕</span>
+            <span class="qicon">×</span>
             <span class="qtime">${safeTime}</span>
             <span class="qbib mono">${safeBib}</span>
             <span class="qname">no se pudo guardar, reintenta</span>
@@ -419,15 +419,15 @@ export function renderQuickLog() {
       let cls, icon, note;
       if (!matched) {
         cls = 'miss';
-        icon = '⚠';
+        icon = '!';
         note = 'no encontrado';
       } else if (wasOfficial) {
         cls = 'ok';
-        icon = '✓';
+        icon = 'OK';
         note = entry.lapNumber ? `vuelta ${entry.lapNumber}` : 'registrado';
       } else {
         cls = 'dup';
-        icon = '↻';
+        icon = 'DUP';
         note = entry.tooSoon ? 'paso muy seguido (<8s), ignorado' : 'ya tenía llegada, solo historial';
       }
 
@@ -515,7 +515,7 @@ export async function addLapValue(bib, timeStr, callbacks = {}) {
   playFeedback('ok');
   const ok = await persistRunnerArrivalAndLaps(r, `Vuelta ${currentLaps.length} dorsal ${r.bib}`, callbacks);
   if (ok) {
-    showToast(`✓ Vuelta ${currentLaps.length} · ${fullName(r) || 'Dorsal ' + r.bib} (${cleanTime})`);
+    showToast(`Vuelta ${currentLaps.length} · ${fullName(r) || 'Dorsal ' + r.bib} (${cleanTime})`);
   }
   return ok;
 }
@@ -660,7 +660,7 @@ export function captureBlankTimestamp({ onAfterUpdate } = {}) {
   state.arrivalLog.unshift(entry);
   state.arrivalLog = state.arrivalLog.slice(0, MAX_QUICK_LOG_ITEMS);
   renderQuickLog();
-  showToast(`⏱ Tiempo capturado: ${time} — asigna el dorsal abajo`);
+  showToast(`Tiempo capturado: ${time} — asigna el dorsal abajo`);
   if (onAfterUpdate) onAfterUpdate();
 
   if (!state.gasUrl) return;
@@ -720,7 +720,7 @@ export function quickRegisterArrival({ onAfterUpdate } = {}) {
     const curMs = timeStrToMs(time);
     if (prevMs !== null && curMs !== null && Math.abs(curMs - prevMs) < MIN_LAP_GAP_MS) {
       playFeedback('error');
-      showToast(`⚠ Dorsal ${bib} ya marcó hace menos de 8 segundos (protección contra doble toque).`, true);
+      showToast(`Dorsal ${bib} ya marcó hace menos de 8 segundos (protección contra doble toque).`, true);
       return;
     }
   }
@@ -787,8 +787,8 @@ export function quickRegisterArrival({ onAfterUpdate } = {}) {
     if (localRunner && setOptimistic) {
       showToast(
         lapsMode
-          ? `✓ Vuelta ${optimisticLapNum} · ${fullName(localRunner) || 'Dorsal ' + bib} (${time})`
-          : `✓ ${fullName(localRunner) || 'Dorsal ' + bib}: llegada registrada ${time}`
+          ? `Vuelta ${optimisticLapNum} · ${fullName(localRunner) || 'Dorsal ' + bib} (${time})`
+          : `${fullName(localRunner) || 'Dorsal ' + bib}: llegada registrada ${time}`
       );
     }
     if (onAfterUpdate) onAfterUpdate();

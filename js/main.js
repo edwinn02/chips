@@ -130,6 +130,33 @@ function renderAllViews() {
   renderResults();
 }
 
+const VIEW_META = {
+  dashboard: {
+    title: 'Resumen del evento',
+    sub: 'Seguimiento de inscritos, entrega y devolución de chips'
+  },
+  entrega: {
+    title: 'Entrega de chips',
+    sub: 'Búsqueda rápida, entrega en mesa y registro de devoluciones'
+  },
+  cronometro: {
+    title: 'Cronómetro por rondas',
+    sub: 'Captura de precisión por pasadas, penalidades y clasificación'
+  },
+  llegadas: {
+    title: 'Control de llegadas',
+    sub: 'Salidas por heat, captura rápida y registro de vueltas'
+  },
+  resultados: {
+    title: 'Resultados oficiales',
+    sub: 'Posiciones por tiempo neto, parciales por vuelta y exportación'
+  },
+  config: {
+    title: 'Configuración',
+    sub: 'Carreras guardadas, conexión con Google Sheets e importación'
+  }
+};
+
 function switchView(view) {
   state.activeView = view;
   document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
@@ -138,12 +165,23 @@ function switchView(view) {
   document.querySelectorAll('nav.tabs button').forEach(b => {
     b.classList.toggle('active', b.dataset.view === view);
   });
+  const meta = VIEW_META[view] || VIEW_META.dashboard;
+  const titleEl = document.getElementById('view-title');
+  const subEl = document.getElementById('view-subtitle');
+  const crumbEl = document.getElementById('topbar-crumb');
+  if (titleEl) titleEl.textContent = meta.title;
+  if (subEl) subEl.textContent = meta.sub;
+  if (crumbEl) crumbEl.textContent = meta.title;
   renderActiveView();
 }
 
 function updateTimingModuleUI() {
-  document.getElementById('nav-llegadas').style.display = state.isTimingEnabled ? 'inline-block' : 'none';
-  document.getElementById('nav-resultados').style.display = state.isTimingEnabled ? 'inline-block' : 'none';
+  const showVal = state.isTimingEnabled ? '' : 'none';
+  document.getElementById('nav-llegadas').style.display = showVal;
+  document.getElementById('nav-resultados').style.display = showVal;
+  document.querySelectorAll('.mobile-nav-timing').forEach(btn => {
+    btn.style.display = showVal;
+  });
   document.getElementById('toggle-timing').checked = state.isTimingEnabled;
 
   if (!state.isTimingEnabled && (state.activeView === 'llegadas' || state.activeView === 'resultados')) {
@@ -154,7 +192,7 @@ function updateTimingModuleUI() {
 function updateSoundButtonUI() {
   const btn = document.getElementById('btn-toggle-sound');
   if (!btn) return;
-  btn.textContent = state.soundEnabled ? '🔊 Sonido ON' : '🔇 Sonido OFF';
+  btn.textContent = state.soundEnabled ? 'Sonido: Activado' : 'Sonido: Silencio';
 }
 
 function toggleTvMode() {

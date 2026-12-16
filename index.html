@@ -4,463 +4,594 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="theme-color" content="#0E1013">
+  <meta name="theme-color" content="#F5F6F8">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" type="image/svg+xml" href="./icon.svg">
   <title>Papaya25 · Control de Carrera</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link
-    href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap"
+    href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="./css/styles.css?v=13">
+  <link rel="stylesheet" href="./css/styles.css?v=14">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js" defer></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" defer></script>
-  <script type="module" src="./js/main.js?v=13"></script>
+  <script type="module" src="./js/main.js?v=14"></script>
 </head>
 
 <body>
 
-  <div class="topstrip"></div>
+  <div class="app-shell">
 
-  <header class="app">
-    <div class="brand">
-      <img id="app-logo" src="" alt="Logo de la carrera" style="display:none; height:52px; border-radius:8px; object-fit:contain;">
-      <div class="brand-badge" id="app-logo-badge">P25</div>
-      <div>
-        <h1>PAPAYA25 · CONTROL DE CHIPS</h1>
-        <p>Gestión de entrega, devolución y cronometraje</p>
+    <!-- SIDEBAR (Desktop L-frame) -->
+    <aside class="sidebar" aria-label="Navegación principal">
+      <div class="sidebar-brand">
+        <img id="app-logo" src="" alt="Logo de la carrera" style="display:none; height:32px; max-width:36px; border-radius:4px; object-fit:contain;">
+        <div class="brand-mark" id="app-logo-badge" aria-hidden="true">
+          <svg width="28" height="28" viewBox="0 0 28 28" fill="none">
+            <rect width="28" height="28" rx="4" fill="#C42221"/>
+            <path d="M7 20V8h6.2c2.5 0 4.1 1.4 4.1 3.7 0 2.3-1.6 3.7-4.1 3.7H10V20H7zm3-7h3c.9 0 1.4-.5 1.4-1.3 0-.8-.5-1.3-1.4-1.3h-3V13z" fill="#FFFFFF"/>
+            <rect x="19" y="16" width="3" height="4" fill="#FFFFFF"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <span class="brand-name">Papaya25</span>
+          <span class="brand-sub">Control de carrera</span>
+        </div>
       </div>
-    </div>
-    <div class="header-right">
-      <div class="race-switcher" title="Cambiar carrera activa">
-        <select id="header-race-select" aria-label="Carrera activa"></select>
-        <button type="button" id="btn-header-new-race" title="Crear nueva carrera">＋</button>
-      </div>
-      <div class="sync-status" id="offline-status" style="display:none; border-color:var(--amber); color:var(--amber);">
-        <span class="sync-dot" style="background:var(--amber);"></span>
-        <span id="offline-status-text">0 pendientes (Offline)</span>
-      </div>
-      <div class="sync-status" id="sync-status">
-        <span class="sync-dot"></span>
-        <span id="sync-status-text">Sin configurar</span>
-      </div>
-      <nav class="tabs">
-        <button class="active" data-view="dashboard">Dashboard</button>
-        <button data-view="entrega">Entrega</button>
-        <button data-view="cronometro">Cronómetro</button>
-        <button id="nav-llegadas" data-view="llegadas" style="display:none;">Llegadas</button>
-        <button id="nav-resultados" data-view="resultados" style="display:none;">Resultados</button>
-        <button data-view="config">Configuración</button>
+
+      <nav class="tabs sidebar-nav" aria-label="Vistas">
+        <button type="button" class="active" data-view="dashboard">
+          <svg class="nav-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="square" aria-hidden="true">
+            <rect x="2" y="2" width="5" height="5"/>
+            <rect x="9" y="2" width="5" height="5"/>
+            <rect x="2" y="9" width="5" height="5"/>
+            <rect x="9" y="9" width="5" height="5"/>
+          </svg>
+          <span>Dashboard</span>
+        </button>
+        <button type="button" data-view="entrega">
+          <svg class="nav-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="square" aria-hidden="true">
+            <rect x="2" y="3" width="12" height="10"/>
+            <path d="M5 7h6M5 10h4"/>
+          </svg>
+          <span>Entrega</span>
+        </button>
+        <button type="button" data-view="cronometro">
+          <svg class="nav-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="square" aria-hidden="true">
+            <circle cx="8" cy="9" r="5"/>
+            <path d="M8 9V6.5M6.5 2h3"/>
+          </svg>
+          <span>Cronómetro</span>
+        </button>
+        <button type="button" id="nav-llegadas" data-view="llegadas" style="display:none;">
+          <svg class="nav-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="square" aria-hidden="true">
+            <path d="M3 2.5v11M3 3.5h8.5l-1.8 2.8 1.8 2.7H3"/>
+          </svg>
+          <span>Llegadas</span>
+        </button>
+        <button type="button" id="nav-resultados" data-view="resultados" style="display:none;">
+          <svg class="nav-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="square" aria-hidden="true">
+            <path d="M2.5 13.5h11M4 13.5V8h2.5v5.5M6.5 13.5V4.5H9.5v9M9.5 13.5V6.5H12v7"/>
+          </svg>
+          <span>Resultados</span>
+        </button>
+        <button type="button" data-view="config">
+          <svg class="nav-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="square" aria-hidden="true">
+            <path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11"/>
+            <rect x="4.5" y="3" width="2.5" height="3" fill="currentColor"/>
+            <rect x="9.5" y="6.5" width="2.5" height="3" fill="currentColor"/>
+            <rect x="5.5" y="10" width="2.5" height="3" fill="currentColor"/>
+          </svg>
+          <span>Configuración</span>
+        </button>
       </nav>
-    </div>
-  </header>
 
-  <main>
-
-    <!-- DASHBOARD -->
-    <section class="view active" id="view-dashboard">
-      <div class="stat-grid">
-        <div class="stat-card" style="--bar-color:var(--text-dim); --val-color:var(--text);">
-          <div class="lbl">Total inscritos</div>
-          <div class="val mono" id="stat-total">0</div>
-          <div class="sub">en la base de datos</div>
-        </div>
-        <div class="stat-card stat-clickable" data-goto-filter="entregado_o_devuelto"
-          style="--bar-color:var(--green); --val-color:var(--green);">
-          <div class="lbl">Retiraron chip</div>
-          <div class="val mono" id="stat-entregado">0</div>
-          <div class="sub" id="stat-entregado-pct">0% del total</div>
-        </div>
-        <div class="stat-card stat-clickable" data-goto-filter="no_retirado_combined"
-          style="--bar-color:var(--red); --val-color:var(--red);">
-          <div class="lbl">No retiraron</div>
-          <div class="val mono" id="stat-no_retirado">0</div>
-          <div class="sub" id="stat-no_retirado-pct">0% del total</div>
-        </div>
+      <div class="sidebar-footer">
+        <div class="sidebar-footnote">Sincronización y cronometraje offline-first</div>
       </div>
+    </aside>
 
-      <div class="panel">
-        <h2>Chips devueltos</h2>
-        <div class="import-summary">
-          <div class="pill stat-clickable" data-goto-filter="devuelto">
-            <div class="n mono" id="stat-devuelto" style="color:var(--blue);">0</div>
-            <div class="l">devueltos</div>
+    <!-- RIGHT COLUMN (48px Topbar + White Sheet) -->
+    <div class="app-frame-main">
+
+      <header class="topbar">
+        <div class="topbar-left">
+          <div class="mobile-brand" aria-hidden="true">
+            <svg width="24" height="24" viewBox="0 0 28 28" fill="none">
+              <rect width="28" height="28" rx="4" fill="#C42221"/>
+              <path d="M7 20V8h6.2c2.5 0 4.1 1.4 4.1 3.7 0 2.3-1.6 3.7-4.1 3.7H10V20H7zm3-7h3c.9 0 1.4-.5 1.4-1.3 0-.8-.5-1.3-1.4-1.3h-3V13z" fill="#FFFFFF"/>
+              <rect x="19" y="16" width="3" height="4" fill="#FFFFFF"/>
+            </svg>
+            <span class="mobile-brand-name">Papaya25</span>
           </div>
-          <div class="pill stat-clickable" data-goto-filter="entregado">
-            <div class="n mono" id="stat-sin-devolver" style="color:var(--amber);">0</div>
-            <div class="l">entregados sin devolver</div>
+          <div class="topbar-crumb" id="topbar-crumb">Resumen del evento</div>
+        </div>
+
+        <div class="topbar-right">
+          <div class="sync-status warn" id="offline-status" style="display:none;">
+            <span class="sync-dot"></span>
+            <span id="offline-status-text">0 pendientes (Offline)</span>
           </div>
-        </div>
-        <p class="search-hint">Haz clic en un número para ver la lista de corredores correspondiente.</p>
-      </div>
-
-      <div class="panel">
-        <h2>Reporte del evento</h2>
-        <p class="search-hint">Descarga un PDF con el resumen de inscritos, registros nuevos, modificaciones y entrega
-          de chips.</p>
-        <button class="btn btn-primary" style="margin-top:10px;" id="btn-export-event-pdf">📄 Exportar PDF del evento</button>
-      </div>
-
-      <div class="panel" id="dashboard-empty-wrap" style="display:none;">
-        <div class="empty-state">
-          <div class="display" id="dashboard-empty-title">Aún no hay corredores cargados</div>
-          <p id="dashboard-empty-text">Ve a Configuración e importa el Excel de la carrera para empezar.</p>
-          <button class="btn btn-primary" style="margin-top:14px;" id="btn-go-config">Ir a Configuración</button>
-        </div>
-      </div>
-    </section>
-
-    <!-- ENTREGA -->
-    <section class="view" id="view-entrega">
-      <div class="panel">
-        <h2>
-          Buscar corredor
-          <div style="display:flex; gap:8px; flex-wrap:wrap;">
-            <button class="btn btn-sm btn-primary" id="btn-new-runner">＋ Nuevo corredor</button>
-            <button class="btn btn-sm" id="btn-refresh-entrega">↻ Sincronizar</button>
+          <div class="sync-status" id="sync-status">
+            <span class="sync-dot"></span>
+            <span id="sync-status-text">Sin configurar</span>
           </div>
-        </h2>
-        <div class="search-row">
-          <input type="text" id="search-input" placeholder="Buscar por nombre, apellido, cédula, dorsal o EPC…"
-            autocomplete="off">
-        </div>
-        <p class="search-hint">Escribe al menos 1 carácter (sin preocuparte por tildes). También puedes buscar por cédula,
-          dorsal o código EPC del chip.</p>
-        <div class="filter-chips">
-          <button class="chip-filter active" data-filter="all">Todos</button>
-          <button class="chip-filter" data-filter="no_retirado_combined">No retirados</button>
-          <button class="chip-filter" data-filter="entregado_o_devuelto">Retiraron chip</button>
-          <button class="chip-filter" data-filter="entregado">Entregados sin devolver</button>
-          <button class="chip-filter" data-filter="devuelto">Devueltos</button>
-        </div>
-        <div class="runner-list" id="runner-list"></div>
-      </div>
-    </section>
-
-    <!-- CRONÓMETRO (captura rápida con barra espaciadora y rondas) -->
-    <section class="view" id="view-cronometro">
-      <div class="panel sw-hero" id="sw-hero-card">
-        <div class="sw-eyebrow">
-          <span>CRONÓMETRO POR RONDAS</span>
-          <div class="sw-round-nav">
-            <button type="button" class="btn btn-sm btn-ghost sw-round-step" id="btn-sw-prev-round" title="Ronda anterior">‹</button>
-            <span class="sw-series-pill mono" id="sw-series-badge">RONDA 01</span>
-            <button type="button" class="btn btn-sm btn-primary sw-round-next" id="btn-sw-next-round">＋ Siguiente ronda</button>
+          <div class="race-switcher" title="Cambiar carrera activa">
+            <select id="header-race-select" aria-label="Carrera activa"></select>
+            <button type="button" id="btn-header-new-race" title="Crear nueva carrera" aria-label="Crear nueva carrera">
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true">
+                <path d="M8 3v10M3 8h10"/>
+              </svg>
+            </button>
           </div>
         </div>
-        <div class="sw-main-time" id="sw-main-display">00:00:00.000</div>
-        <div class="sw-sub-split">
-          <span class="sw-lap-tag" id="sw-current-lap-label">Ronda 1 · Pasada 01</span>
-          <span class="sw-lap-clock" id="sw-current-lap-time">00:00:00.000</span>
-        </div>
-        <div class="sw-controls">
-          <button type="button" class="btn btn-primary" id="btn-sw-toggle">▶ Iniciar</button>
-          <button type="button" class="btn sw-btn-mark" id="btn-sw-mark">🏁 Finalizar pasada</button>
-          <button type="button" class="btn" id="btn-sw-reset">↺ Reiniciar reloj</button>
-        </div>
-        <div class="sw-mode-toggle">
-          <label style="display:inline-flex; align-items:center; gap:8px; cursor:pointer;">
-            <input type="checkbox" id="chk-sw-auto-reset" checked style="width:16px; height:16px; cursor:pointer;">
-            <span>⚡ Modo 1 a 1 (al terminar la pasada, pone el reloj en cero automático para el siguiente)</span>
-          </label>
-        </div>
-        <div class="sw-shortcuts">
-          <span><kbd>Espacio</kbd> Iniciar / Finalizar pasada</span>
-          <span><kbd>Enter</kbd> Iniciar / Pausar</span>
-          <span><kbd>R</kbd> Reloj en cero</span>
-        </div>
-      </div>
+      </header>
 
-      <div class="panel">
-        <div class="sw-session-header">
+      <!-- MOBILE HORIZONTAL TABS (shown below 960px) -->
+      <nav class="tabs mobile-tabs" aria-label="Navegación móvil">
+        <button type="button" class="active" data-view="dashboard">Dashboard</button>
+        <button type="button" data-view="entrega">Entrega</button>
+        <button type="button" data-view="cronometro">Cronómetro</button>
+        <button type="button" class="mobile-nav-timing" data-view="llegadas" style="display:none;">Llegadas</button>
+        <button type="button" class="mobile-nav-timing" data-view="resultados" style="display:none;">Resultados</button>
+        <button type="button" data-view="config">Configuración</button>
+      </nav>
+
+      <!-- WHITE WORKING SHEET -->
+      <main class="sheet">
+
+        <div class="page-head">
           <div>
-            <h2>Sesión actual</h2>
-            <p class="search-hint" id="sw-session-count" style="margin-top:0;">Guardado automáticamente · presiona Espacio para iniciar/marcar</p>
-          </div>
-          <div class="sw-session-actions">
-            <select id="sw-round-filter" class="btn btn-sm" style="cursor:pointer;">
-              <option value="all">Todas las rondas</option>
-            </select>
-            <select id="sw-view-mode" class="btn btn-sm" style="cursor:pointer;">
-              <option value="capture">🕒 Captura (pasadas)</option>
-              <option value="best">🏆 Ranking · Mejor ronda</option>
-              <option value="sum">∑ Ranking · Suma total</option>
-            </select>
-            <button type="button" class="btn btn-sm btn-green" id="btn-sw-sync">☁ Guardar en Resultados</button>
-            <button type="button" class="btn btn-sm btn-ghost" id="btn-sw-undo" style="display:none;">↩ Deshacer borrado</button>
-            <button type="button" class="btn btn-sm btn-ghost" id="btn-sw-export-excel">📊 Excel</button>
-            <button type="button" class="btn btn-sm btn-primary" id="btn-sw-export-pdf">📄 PDF</button>
-            <button type="button" class="btn btn-sm btn-red" id="btn-sw-clear">🗑 Limpiar</button>
+            <h1 class="page-title" id="view-title">Resumen del evento</h1>
+            <p class="page-sub" id="view-subtitle">Seguimiento de inscritos, entrega y devolución de chips</p>
           </div>
         </div>
-        <div class="sw-laps-list" id="sw-laps-list"></div>
-      </div>
-    </section>
 
-    <!-- LLEGADAS (cronometraje manual) -->
-    <section class="view" id="view-llegadas">
-      <div class="panel">
-        <h2>
-          Control de salidas y cronómetro en vivo
-          <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
-            <button class="btn btn-sm btn-primary" id="btn-start-all-heats" style="display:none;">▶ Dar salida a TODOS a la vez</button>
-            <button class="btn btn-sm btn-ghost" id="btn-toggle-sound">🔊 Sonido ON</button>
+        <!-- DASHBOARD -->
+        <section class="view active" id="view-dashboard">
+          <div class="kpi-strip">
+            <div class="kpi-cell">
+              <div class="kpi-lbl">Total inscritos</div>
+              <div class="kpi-val" id="stat-total">0</div>
+              <div class="kpi-sub">en la base de datos</div>
+            </div>
+            <div class="kpi-cell stat-clickable" data-goto-filter="entregado_o_devuelto">
+              <div class="kpi-lbl">Retiraron chip</div>
+              <div class="kpi-val val-positive" id="stat-entregado">0</div>
+              <div class="kpi-sub" id="stat-entregado-pct">0% del total</div>
+            </div>
+            <div class="kpi-cell stat-clickable" data-goto-filter="no_retirado_combined">
+              <div class="kpi-lbl">No retiraron</div>
+              <div class="kpi-val val-negative" id="stat-no_retirado">0</div>
+              <div class="kpi-sub" id="stat-no_retirado-pct">0% del total</div>
+            </div>
           </div>
-        </h2>
-        <p class="search-hint">Presiona "Dar salida ahora" en cada heat/pareja o inicia todos a la vez con precisión de centésimas.</p>
-        <div id="live-heats-wrap"></div>
-      </div>
 
-      <div class="panel">
-        <h2>Entrada rápida <span class="config-badge ok" id="quick-count-badge">0 registros</span></h2>
-        <div class="laps-toggle-bar">
-          <label style="display:inline-flex; align-items:center; gap:9px; cursor:pointer;">
-            <input type="checkbox" id="toggle-laps-llegadas" style="width:17px; height:17px; cursor:pointer;">
-            <span style="font-size:13.5px; font-weight:700;">🔁 Modo Vueltas (permitir varias llegadas/pasos por corredor)</span>
-          </label>
-        </div>
-        <p class="search-hint">Escribe el número de dorsal y presiona Enter, o toca "Capturar tiempo ahora" si llegan muy pegados y asigna el dorsal después.</p>
-        <div class="search-row">
-          <input type="text" id="quick-bib-input" inputmode="numeric" placeholder="Número de dorsal…"
-            autocomplete="off">
-          <button class="btn btn-primary" id="btn-quick-register">Registrar</button>
-        </div>
-        <div class="quick-capture-bar">
-          <button class="btn btn-capture-big" id="btn-quick-capture-time">⏱ Capturar tiempo ahora (sin dorsal)</button>
-        </div>
-        <div id="quick-log-list" class="quick-log-list"></div>
-      </div>
+          <div class="dash-grid">
+            <div class="panel">
+              <div class="panel-head">
+                <h2>Estado de chips y devoluciones</h2>
+                <span class="mono panel-meta" id="bar-legend-pct">0% retirado</span>
+              </div>
 
-      <div class="panel">
-        <h2>Hora oficial de Panamá <span class="clock-live mono" id="live-clock">--:--:--</span></h2>
-        <p class="search-hint" id="clock-status">Sincronizando con la hora oficial del evento…</p>
-      </div>
+              <div class="fulfillment-bar" id="chip-progress-bar" aria-label="Distribución de chips">
+                <div class="bar-seg seg-devuelto" id="bar-seg-devuelto" style="width:0%"></div>
+                <div class="bar-seg seg-entregado" id="bar-seg-entregado" style="width:0%"></div>
+                <div class="bar-seg seg-pendiente" id="bar-seg-pendiente" style="width:0%"></div>
+              </div>
 
-      <div class="panel">
-        <h2>
-          Registrar llegada
-          <div style="display:flex; gap:8px; flex-wrap:wrap;">
-            <button class="btn btn-sm btn-primary" id="btn-new-runner-llegadas">＋ Nuevo corredor</button>
-            <button class="btn btn-sm btn-ghost" id="btn-export-arrivals-excel">📊 Exportar Excel</button>
-            <button class="btn btn-sm" id="btn-refresh-llegadas">↻ Sincronizar</button>
+              <div class="bar-legend">
+                <span class="legend-item"><span class="legend-swatch seg-devuelto"></span>Devueltos</span>
+                <span class="legend-item"><span class="legend-swatch seg-entregado"></span>Entregados sin devolver</span>
+                <span class="legend-item"><span class="legend-swatch seg-pendiente"></span>No retirados</span>
+              </div>
+
+              <div class="import-summary dash-split">
+                <div class="pill stat-clickable" data-goto-filter="devuelto">
+                  <div class="l">Chips devueltos</div>
+                  <div class="n val-info" id="stat-devuelto">0</div>
+                </div>
+                <div class="pill stat-clickable" data-goto-filter="entregado">
+                  <div class="l">Entregados sin devolver</div>
+                  <div class="n val-warning" id="stat-sin-devolver">0</div>
+                </div>
+              </div>
+              <p class="search-hint">Haz clic en cualquier indicador para filtrar directamente la lista de corredores.</p>
+            </div>
+
+            <div class="dash-side">
+              <div class="panel">
+                <h2>Reporte del evento</h2>
+                <p class="search-hint" style="margin-top:0;">Descarga un PDF con el resumen de inscritos, registros nuevos, modificaciones y control de chips.</p>
+                <div style="margin-top:14px;">
+                  <button type="button" class="btn btn-primary" id="btn-export-event-pdf">
+                    <svg class="btn-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="square" aria-hidden="true">
+                      <path d="M4 2h5.5L13 5.5V14H4V2z"/>
+                      <path d="M9.5 2v3.5H13M6.5 9h3M6.5 11.5h3"/>
+                    </svg>
+                    <span>Exportar PDF del evento</span>
+                  </button>
+                </div>
+              </div>
+
+              <div class="panel panel-notice" id="dashboard-empty-wrap" style="display:none;">
+                <div class="empty-inline">
+                  <div class="empty-title" id="dashboard-empty-title">Aún no hay corredores cargados</div>
+                  <p id="dashboard-empty-text">Ve a Configuración e importa el Excel de la carrera para empezar.</p>
+                  <button type="button" class="btn btn-sm btn-accent" id="btn-go-config">Ir a Configuración</button>
+                </div>
+              </div>
+            </div>
           </div>
-        </h2>
-        <div class="search-row">
-          <input type="text" id="arrival-search-input" placeholder="Buscar por nombre, apellido, cédula, dorsal o EPC…"
-            autocomplete="off">
-        </div>
-        <div class="filter-chips">
-          <button class="chip-filter active" data-afilter="all">Todos</button>
-          <button class="chip-filter" data-afilter="pending">Sin registrar</button>
-          <button class="chip-filter" data-afilter="done">Registrados (Orden de llegada)</button>
-        </div>
-        <div class="runner-list" id="arrival-list"></div>
-      </div>
-    </section>
 
-    <!-- RESULTADOS -->
-    <section class="view" id="view-resultados">
-      <div class="print-header">
-        <img id="print-logo" src="" alt="Logo de la carrera" style="display:none; height:80px; margin-bottom:10px; object-fit:contain;">
-        <h1>RESULTADOS OFICIALES</h1>
-        <p>Control de Cronometraje</p>
-      </div>
-      <div class="panel">
-        <h2>
-          Resultados y posiciones
-          <div style="display:flex; gap:8px; flex-wrap:wrap;">
-            <button class="btn btn-sm btn-ghost" id="btn-toggle-tv">📺 Modo TV</button>
-            <button class="btn btn-sm btn-ghost" id="btn-export-results-excel">📊 Excel Premiación</button>
-            <button class="btn btn-sm btn-primary" id="btn-export-podium-pdf">🏆 PDF Podios</button>
-            <button class="btn btn-sm btn-ghost" id="btn-print-results">🖨️ Imprimir</button>
+          <div class="panel" id="dashboard-heats-panel" style="margin-top:16px;">
+            <div class="panel-head">
+              <h2>Distribución por prueba / heat</h2>
+              <span class="panel-meta" id="dashboard-heats-meta">Sin pruebas cargadas</span>
+            </div>
+            <div id="dashboard-heats-wrap"></div>
           </div>
-        </h2>
-        <div class="field-row results-filter-row" style="margin-bottom:14px; align-items:center;">
-          <select id="results-heat-select" class="btn" style="cursor:pointer;">
-            <option value="all">Todos los heats</option>
-          </select>
-          <select id="results-category-select" class="btn" style="cursor:pointer;"></select>
-          <select id="results-gender-select" class="btn" style="cursor:pointer;">
-            <option value="all">Todos los géneros</option>
-            <option value="M">Masculino</option>
-            <option value="F">Femenino</option>
-          </select>
-          <select id="results-team-select" class="btn" style="cursor:pointer;">
-            <option value="all">Todos los equipos</option>
-          </select>
-          <button class="btn btn-sm" id="btn-refresh-resultados">↻ Sincronizar</button>
-          <label style="display:flex; align-items:center; gap:8px; cursor:pointer; margin-left:auto;">
-            <input type="checkbox" id="exclude-overall-chk" style="cursor:pointer;" checked>
-            <span style="font-size:13px; color:var(--text-muted);">Excluir Top 3 Absoluto</span>
-          </label>
-        </div>
-        <p class="search-hint">La posición se calcula por tiempo neto con centésimas (llegada − hora de salida del heat). El Top 3 Absoluto se calcula por prueba/heat.</p>
-        <div id="results-table-wrap"></div>
-        <div id="results-pending-wrap"></div>
-      </div>
-    </section>
+        </section>
 
-    <!-- CONFIG -->
-    <section class="view" id="view-config">
-      <div class="panel">
-        <h2>
-          Carreras guardadas
-          <button type="button" class="btn btn-sm btn-primary" id="btn-config-new-race">＋ Nueva carrera</button>
-        </h2>
-        <p class="search-hint" style="margin-top:0; margin-bottom:14px;">Cada carrera se guarda por separado en el mismo Google Sheet (corredores, tiempos y cronómetro independientes). Cambia entre ellas en cualquier momento sin perder datos.</p>
-        <div id="races-list-wrap" class="races-list"></div>
-      </div>
+        <!-- ENTREGA -->
+        <section class="view" id="view-entrega">
+          <div class="panel">
+            <div class="panel-head">
+              <h2>Buscar corredor</h2>
+              <div class="action-group">
+                <button type="button" class="btn btn-sm btn-primary" id="btn-new-runner">
+                  <svg class="btn-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="square" aria-hidden="true">
+                    <path d="M8 3v10M3 8h10"/>
+                  </svg>
+                  <span>Nuevo corredor</span>
+                </button>
+                <button type="button" class="btn btn-sm" id="btn-refresh-entrega">Sincronizar</button>
+              </div>
+            </div>
 
-      <div class="panel">
-        <h2>Módulos activos</h2>
-        <label style="display:flex; align-items:center; gap:10px; cursor:pointer;">
-          <input type="checkbox" id="toggle-timing" style="width:18px; height:18px; cursor:pointer;">
-          <span style="font-size:14px; font-weight:600;">Habilitar módulo de Cronometraje (Llegadas y Resultados)</span>
-        </label>
-        <p class="search-hint">Activa esto solo en los dispositivos que vayan a registrar llegadas o ver tiempos.
-          Mantenlo apagado en los puntos de entrega para evitar distracciones.</p>
-        <label style="display:flex; align-items:center; gap:10px; cursor:pointer; margin-top:14px;">
-          <input type="checkbox" id="toggle-laps-config" style="width:18px; height:18px; cursor:pointer;">
-          <span style="font-size:14px; font-weight:600;">🔁 Habilitar modo Vueltas en Llegadas (múltiples pasos por corredor)</span>
-        </label>
-        <p class="search-hint">Cuando está activo, cada vez que el mismo dorsal pasa por meta se suma una nueva vuelta (V1, V2, V3…) y Resultados ordena por mayor cantidad de vueltas y menor tiempo total.</p>
-      </div>
+            <div class="filter-chips" role="tablist" aria-label="Filtrar estado de chip">
+              <button type="button" class="chip-filter active" data-filter="all">Todos</button>
+              <button type="button" class="chip-filter" data-filter="no_retirado_combined">No retirados</button>
+              <button type="button" class="chip-filter" data-filter="entregado_o_devuelto">Retiraron chip</button>
+              <button type="button" class="chip-filter" data-filter="entregado">Entregados sin devolver</button>
+              <button type="button" class="chip-filter" data-filter="devuelto">Devueltos</button>
+            </div>
 
-      <div class="panel">
-        <h2>Conexión a Google Sheets (base de datos compartida)</h2>
-        <span class="config-badge warn" id="conn-badge">No configurado</span>
-        <div class="field-row">
-          <input type="text" id="gas-url-input" placeholder="https://script.google.com/macros/s/AKfycb.../exec">
-          <button class="btn btn-primary" id="btn-save-url">Guardar y conectar</button>
-        </div>
-        <p class="field-note">
-          Esta es la URL de tu Google Apps Script publicado como aplicación web (termina en <code>/exec</code>).
-          Todos los dispositivos que usen esta página deben pegar la <strong>misma URL</strong> para ver los mismos
-          datos.
-          Incluye instrucciones de instalación en el archivo <code>CodigoAppsScript.gs</code> que te compartí.
-        </p>
-      </div>
+            <div class="search-row">
+              <input type="text" id="search-input" placeholder="Buscar por nombre, apellido, cédula, dorsal o EPC…"
+                autocomplete="off">
+            </div>
+            <p class="search-hint">Escribe al menos 1 carácter sin preocuparte por tildes. También admite búsqueda por cédula, dorsal o código EPC.</p>
+            <div class="runner-list" id="runner-list"></div>
+          </div>
+        </section>
 
-      <div class="panel">
-        <h2>Logo de la carrera</h2>
-        <div class="field-row">
-          <input type="file" id="logo-input" accept="image/png, image/jpeg, image/webp" class="btn"
-            style="display:block; flex:1; max-width:300px;">
-          <button class="btn btn-sm btn-ghost" id="btn-remove-logo">Quitar logo</button>
-        </div>
-        <p class="field-note">Selecciona una imagen (PNG o JPG) para mostrarla en el menú superior y al imprimir los
-          resultados. Quedará guardada en este dispositivo.</p>
-      </div>
+        <!-- CRONÓMETRO (captura rápida con barra espaciadora y rondas) -->
+        <section class="view" id="view-cronometro">
+          <div class="panel sw-hero" id="sw-hero-card">
+            <div class="sw-topbar">
+              <div class="sw-mode-label">Cronómetro por rondas</div>
+              <div class="sw-round-nav">
+                <button type="button" class="btn btn-sm sw-dark-btn sw-round-step" id="btn-sw-prev-round" title="Ronda anterior" aria-label="Ronda anterior">‹</button>
+                <span class="sw-series-pill mono" id="sw-series-badge">RONDA 01</span>
+                <button type="button" class="btn btn-sm btn-accent sw-round-next" id="btn-sw-next-round">+ Siguiente ronda</button>
+              </div>
+            </div>
 
-      <div class="panel">
-        <h2>Configurar heats (cronometraje)</h2>
-        <div class="field-row" style="margin-bottom:14px;">
-          <div style="flex:1; min-width:200px;">
-            <label class="search-hint" style="display:block; margin-bottom:6px;">Nombre de la carrera</label>
-            <input type="text" id="race-name-input" class="btn" style="cursor:text; width:100%;"
-              placeholder="Ej: Carrera 5K Panamá 2026">
-          </div>
-        </div>
-        <div class="field-row" style="margin-bottom:14px;">
-          <div style="flex:1; min-width:200px;">
-            <label class="search-hint" style="display:block; margin-bottom:6px;">Fecha de la carrera</label>
-            <input type="date" id="race-date-input" class="btn" style="cursor:text; width:100%;">
-          </div>
-        </div>
-        <div id="heat-config-list"></div>
-        <button class="btn btn-primary" id="btn-save-heats" style="margin-top:14px;">Guardar horarios de salida</button>
-        <p class="field-note">Cada heat detectado en la columna <code>item</code> aparece aquí. También puedes dar la salida con 1 toque desde la pestaña <strong>Llegadas</strong> (admite formato <code>HH:MM:SS.cc</code>).</p>
-      </div>
+            <div class="sw-main-time" id="sw-main-display">00:00:00.000</div>
 
-      <div class="panel">
-        <h2>Importar base de datos (Excel)</h2>
-        <div class="dropzone" id="dropzone">
-          <div class="display">Suelta el archivo .xlsx aquí</div>
-          <p>o haz clic para seleccionarlo · columnas esperadas: bib, name, surname, gender, epc, team, phone, email…
-          </p>
-        </div>
-        <input type="file" id="file-input" accept=".xlsx,.xls,.csv">
-        <div class="import-summary" id="import-summary" style="display:none;">
-          <div class="pill">
-            <div class="n mono" id="imp-count">0</div>
-            <div class="l">corredores importados</div>
-          </div>
-          <div class="pill">
-            <div class="n mono" id="imp-new">0</div>
-            <div class="l">nuevos</div>
-          </div>
-          <div class="pill">
-            <div class="n mono" id="imp-kept">0</div>
-            <div class="l">estado conservado</div>
-          </div>
-          <div class="pill">
-            <div class="n mono" id="imp-date"
-              style="font-size:14px; font-family:'Inter'; font-weight:700; padding-top:4px;">—</div>
-            <div class="l">última importación</div>
-          </div>
-        </div>
-        <p class="field-note">La importación combina la nueva base con los participantes existentes: conserva quienes
-          no aparezcan en el archivo, mantiene sus estados y tiempos, actualiza los datos modificados y recalcula los
-          resultados automáticamente.</p>
-      </div>
+            <div class="sw-sub-split">
+              <span class="sw-lap-tag" id="sw-current-lap-label">Ronda 1 · Pasada 01</span>
+              <span class="sw-lap-clock" id="sw-current-lap-time">00:00:00.000</span>
+            </div>
 
-      <div class="panel">
-        <h2>Estado actual</h2>
-        <div class="import-summary">
-          <div class="pill">
-            <div class="n mono" id="cfg-total">0</div>
-            <div class="l">total en base</div>
-          </div>
-          <div class="pill">
-            <div class="n mono" id="cfg-last"
-              style="font-size:14px; font-family:'Inter'; font-weight:700; padding-top:4px;">Sin datos</div>
-            <div class="l">última sincronización</div>
-          </div>
-        </div>
-      </div>
+            <div class="sw-controls">
+              <button type="button" class="btn btn-accent" id="btn-sw-toggle">Iniciar</button>
+              <button type="button" class="btn sw-btn-mark" id="btn-sw-mark">Finalizar pasada</button>
+              <button type="button" class="btn sw-dark-btn" id="btn-sw-reset">Reiniciar reloj</button>
+            </div>
 
-      <div class="panel">
-        <h2>Contador de registros e importaciones</h2>
-        <div class="import-summary">
-          <div class="pill">
-            <div class="n mono" id="cfg-stat-baseline">0</div>
-            <div class="l">inicialmente registrados</div>
-          </div>
-          <div class="pill">
-            <div class="n mono" id="cfg-stat-new">0</div>
-            <div class="l">registros nuevos</div>
-          </div>
-          <div class="pill">
-            <div class="n mono" id="cfg-stat-mods">0</div>
-            <div class="l">modificaciones</div>
-          </div>
-        </div>
-        <p class="field-note">Estos números aparecen en el PDF del evento. Se acumulan automáticamente en cada
-          importación. Si alguna vez quedan mal (por ejemplo, después de activar esta función por primera vez con
-          corredores ya cargados), usa este botón para fijar la cantidad actual como línea base y contar en cero
-          desde ahí — no borra ningún corredor.</p>
-        <button class="btn btn-sm btn-ghost" id="btn-reset-event-stats" style="margin-top:8px;">Fijar cantidad actual
-          como línea base</button>
-      </div>
+            <div class="sw-mode-toggle">
+              <label class="inline-check">
+                <input type="checkbox" id="chk-sw-auto-reset" checked>
+                <span>Modo 1 a 1: al finalizar la pasada, el reloj vuelve a cero automáticamente para el siguiente corredor</span>
+              </label>
+            </div>
 
-      <div class="danger-zone">
-        <h3>Zona de riesgo</h3>
-        <p>Esto borra permanentemente la base de corredores y todos los estados de entrega/devolución en el Google Sheet
-          compartido, para todos los dispositivos.</p>
-        <button class="btn btn-red" id="btn-reset">Borrar toda la base de datos</button>
-      </div>
-    </section>
+            <div class="sw-shortcuts">
+              <span><kbd>Espacio</kbd> Iniciar / Finalizar pasada</span>
+              <span><kbd>Enter</kbd> Iniciar / Pausar</span>
+              <span><kbd>R</kbd> Reloj en cero</span>
+            </div>
+          </div>
 
-  </main>
+          <div class="panel">
+            <div class="sw-session-header">
+              <div>
+                <h2>Sesión actual</h2>
+                <p class="search-hint" id="sw-session-count" style="margin-top:2px;">Guardado automáticamente · presiona Espacio para iniciar/marcar</p>
+              </div>
+              <div class="sw-session-actions">
+                <select id="sw-round-filter" class="btn btn-sm" aria-label="Filtrar por ronda">
+                  <option value="all">Todas las rondas</option>
+                </select>
+                <select id="sw-view-mode" class="btn btn-sm" aria-label="Modo de visualización">
+                  <option value="capture">Captura (pasadas)</option>
+                  <option value="best">Ranking · Mejor ronda</option>
+                  <option value="sum">Ranking · Suma total</option>
+                </select>
+                <button type="button" class="btn btn-sm btn-green" id="btn-sw-sync">Guardar en Resultados</button>
+                <button type="button" class="btn btn-sm" id="btn-sw-undo" style="display:none;">Deshacer borrado</button>
+                <button type="button" class="btn btn-sm" id="btn-sw-export-excel">Excel</button>
+                <button type="button" class="btn btn-sm btn-primary" id="btn-sw-export-pdf">PDF</button>
+                <button type="button" class="btn btn-sm btn-red" id="btn-sw-clear">Limpiar</button>
+              </div>
+            </div>
+            <div class="sw-laps-list" id="sw-laps-list"></div>
+          </div>
+        </section>
+
+        <!-- LLEGADAS (cronometraje manual) -->
+        <section class="view" id="view-llegadas">
+          <div class="panel">
+            <div class="panel-head">
+              <h2>Control de salidas y cronómetro en vivo</h2>
+              <div class="action-group">
+                <button type="button" class="btn btn-sm btn-accent" id="btn-start-all-heats" style="display:none;">Dar salida a todos a la vez</button>
+                <button type="button" class="btn btn-sm" id="btn-toggle-sound">Sonido: Activado</button>
+              </div>
+            </div>
+            <p class="search-hint" style="margin-top:0;">Presiona "Dar salida ahora" en cada heat o inicia todos simultáneamente con precisión de centésimas.</p>
+            <div id="live-heats-wrap"></div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <h2>Entrada rápida</h2>
+              <span class="config-badge ok" id="quick-count-badge">0 registros</span>
+            </div>
+            <div class="laps-toggle-bar">
+              <label class="inline-check">
+                <input type="checkbox" id="toggle-laps-llegadas">
+                <span class="toggle-strong">Modo Vueltas (permitir varias llegadas/pasos por corredor)</span>
+              </label>
+            </div>
+            <p class="search-hint" style="margin-top:0;">Escribe el número de dorsal y presiona Enter, o toca "Capturar tiempo ahora" si llegan juntos y asigna el dorsal después.</p>
+            <div class="search-row">
+              <input type="text" id="quick-bib-input" inputmode="numeric" placeholder="Número de dorsal…"
+                autocomplete="off">
+              <button type="button" class="btn btn-primary" id="btn-quick-register">Registrar</button>
+            </div>
+            <div class="quick-capture-bar">
+              <button type="button" class="btn btn-capture-big" id="btn-quick-capture-time">Capturar tiempo ahora (sin dorsal)</button>
+            </div>
+            <div id="quick-log-list" class="quick-log-list"></div>
+          </div>
+
+          <div class="panel clock-panel">
+            <div class="panel-head">
+              <div>
+                <h2>Hora oficial de Panamá</h2>
+                <p class="search-hint" id="clock-status" style="margin-top:2px;">Sincronizando con la hora oficial del evento…</p>
+              </div>
+              <span class="clock-live mono" id="live-clock">--:--:--</span>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <h2>Registrar llegada</h2>
+              <div class="action-group">
+                <button type="button" class="btn btn-sm btn-primary" id="btn-new-runner-llegadas">+ Nuevo corredor</button>
+                <button type="button" class="btn btn-sm" id="btn-export-arrivals-excel">Exportar Excel</button>
+                <button type="button" class="btn btn-sm" id="btn-refresh-llegadas">Sincronizar</button>
+              </div>
+            </div>
+            <div class="filter-chips" role="tablist" aria-label="Filtrar llegadas">
+              <button type="button" class="chip-filter active" data-afilter="all">Todos</button>
+              <button type="button" class="chip-filter" data-afilter="pending">Sin registrar</button>
+              <button type="button" class="chip-filter" data-afilter="done">Registrados (Orden de llegada)</button>
+            </div>
+            <div class="search-row">
+              <input type="text" id="arrival-search-input" placeholder="Buscar por nombre, apellido, cédula, dorsal o EPC…"
+                autocomplete="off">
+            </div>
+            <div class="runner-list" id="arrival-list"></div>
+          </div>
+        </section>
+
+        <!-- RESULTADOS -->
+        <section class="view" id="view-resultados">
+          <div class="print-header">
+            <img id="print-logo" src="" alt="Logo de la carrera" style="display:none; height:80px; margin-bottom:10px; object-fit:contain;">
+            <h1>RESULTADOS OFICIALES</h1>
+            <p>Control de Cronometraje</p>
+          </div>
+          <div class="panel">
+            <div class="panel-head">
+              <h2>Resultados y posiciones</h2>
+              <div class="action-group">
+                <button type="button" class="btn btn-sm" id="btn-toggle-tv">Modo TV</button>
+                <button type="button" class="btn btn-sm" id="btn-export-results-excel">Excel Premiación</button>
+                <button type="button" class="btn btn-sm btn-primary" id="btn-export-podium-pdf">PDF Podios</button>
+                <button type="button" class="btn btn-sm" id="btn-print-results">Imprimir</button>
+              </div>
+            </div>
+            <div class="field-row results-filter-row">
+              <select id="results-heat-select" class="btn btn-sm" aria-label="Filtrar por heat">
+                <option value="all">Todos los heats</option>
+              </select>
+              <select id="results-category-select" class="btn btn-sm" aria-label="Filtrar por categoría"></select>
+              <select id="results-gender-select" class="btn btn-sm" aria-label="Filtrar por género">
+                <option value="all">Todos los géneros</option>
+                <option value="M">Masculino</option>
+                <option value="F">Femenino</option>
+              </select>
+              <select id="results-team-select" class="btn btn-sm" aria-label="Filtrar por equipo">
+                <option value="all">Todos los equipos</option>
+              </select>
+              <button type="button" class="btn btn-sm" id="btn-refresh-resultados">Sincronizar</button>
+              <label class="inline-check exclude-overall-label">
+                <input type="checkbox" id="exclude-overall-chk" checked>
+                <span>Excluir Top 3 Absoluto</span>
+              </label>
+            </div>
+            <p class="search-hint">La posición se calcula por tiempo neto con centésimas (llegada menos hora de salida del heat). El Top 3 Absoluto se calcula por prueba o heat.</p>
+            <div id="results-table-wrap"></div>
+            <div id="results-pending-wrap"></div>
+          </div>
+        </section>
+
+        <!-- CONFIG -->
+        <section class="view" id="view-config">
+          <div class="panel">
+            <div class="panel-head">
+              <h2>Carreras guardadas</h2>
+              <button type="button" class="btn btn-sm btn-primary" id="btn-config-new-race">+ Nueva carrera</button>
+            </div>
+            <p class="search-hint" style="margin-top:0; margin-bottom:14px;">Cada carrera se guarda por separado en el mismo Google Sheet (corredores, tiempos y cronómetro independientes). Cambia entre ellas en cualquier momento sin perder datos.</p>
+            <div id="races-list-wrap" class="races-list"></div>
+          </div>
+
+          <div class="panel">
+            <h2>Módulos activos</h2>
+            <label class="inline-check">
+              <input type="checkbox" id="toggle-timing">
+              <span class="toggle-strong">Habilitar módulo de Cronometraje (Llegadas y Resultados)</span>
+            </label>
+            <p class="search-hint">Activa esto solo en los dispositivos que vayan a registrar llegadas o ver tiempos. Mantenlo apagado en los puntos de entrega.</p>
+
+            <label class="inline-check" style="margin-top:16px;">
+              <input type="checkbox" id="toggle-laps-config">
+              <span class="toggle-strong">Habilitar modo Vueltas en Llegadas (múltiples pasos por corredor)</span>
+            </label>
+            <p class="search-hint">Cuando está activo, cada paso del mismo dorsal suma una nueva vuelta (V1, V2, V3…) y Resultados ordena por mayor cantidad de vueltas y menor tiempo total.</p>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <h2>Conexión a Google Sheets (base de datos compartida)</h2>
+              <span class="config-badge warn" id="conn-badge">No configurado</span>
+            </div>
+            <div class="field-row">
+              <input type="text" id="gas-url-input" placeholder="https://script.google.com/macros/s/AKfycb.../exec">
+              <button type="button" class="btn btn-primary" id="btn-save-url">Guardar y conectar</button>
+            </div>
+            <p class="field-note">
+              Esta es la URL de tu Google Apps Script publicado como aplicación web (termina en <code>/exec</code>).
+              Todos los dispositivos que usen esta página deben pegar la <strong>misma URL</strong> para compartir datos.
+              Incluye instrucciones de instalación en <code>CodigoAppsScript.gs</code>.
+            </p>
+          </div>
+
+          <div class="panel">
+            <h2>Logo de la carrera</h2>
+            <div class="field-row">
+              <input type="file" id="logo-input" accept="image/png, image/jpeg, image/webp" class="btn file-input-visible">
+              <button type="button" class="btn btn-sm" id="btn-remove-logo">Quitar logo</button>
+            </div>
+            <p class="field-note">Selecciona una imagen (PNG o JPG) para mostrarla en la barra lateral y al imprimir los resultados. Queda guardada en este dispositivo.</p>
+          </div>
+
+          <div class="panel">
+            <h2>Configurar heats (cronometraje)</h2>
+            <div class="config-two-col">
+              <div class="form-field">
+                <label for="race-name-input">Nombre de la carrera</label>
+                <input type="text" id="race-name-input" placeholder="Ej: Carrera 5K Panamá 2026">
+              </div>
+              <div class="form-field">
+                <label for="race-date-input">Fecha de la carrera</label>
+                <input type="date" id="race-date-input">
+              </div>
+            </div>
+            <div id="heat-config-list" style="margin-top:14px;"></div>
+            <button type="button" class="btn btn-primary" id="btn-save-heats" style="margin-top:14px;">Guardar horarios de salida</button>
+            <p class="field-note">Cada heat detectado en la columna <code>item</code> aparece aquí. También puedes dar la salida con 1 toque desde <strong>Llegadas</strong> (admite <code>HH:MM:SS.cc</code>).</p>
+          </div>
+
+          <div class="panel">
+            <h2>Importar base de datos (Excel)</h2>
+            <div class="dropzone" id="dropzone">
+              <div class="dropzone-title">Suelta el archivo .xlsx aquí</div>
+              <p>o haz clic para seleccionarlo · columnas esperadas: bib, name, surname, gender, epc, team, phone, email…</p>
+            </div>
+            <input type="file" id="file-input" accept=".xlsx,.xls,.csv">
+            <div class="import-summary" id="import-summary" style="display:none;">
+              <div class="pill">
+                <div class="l">Corredores importados</div>
+                <div class="n mono" id="imp-count">0</div>
+              </div>
+              <div class="pill">
+                <div class="l">Nuevos</div>
+                <div class="n mono" id="imp-new">0</div>
+              </div>
+              <div class="pill">
+                <div class="l">Estado conservado</div>
+                <div class="n mono" id="imp-kept">0</div>
+              </div>
+              <div class="pill">
+                <div class="l">Última importación</div>
+                <div class="n n-text" id="imp-date">—</div>
+              </div>
+            </div>
+            <p class="field-note">La importación combina la nueva base con los participantes existentes: conserva quienes no aparezcan en el archivo, mantiene estados y tiempos, actualiza datos modificados y recalcula resultados.</p>
+          </div>
+
+          <div class="panel">
+            <h2>Estado actual</h2>
+            <div class="import-summary">
+              <div class="pill">
+                <div class="l">Total en base</div>
+                <div class="n mono" id="cfg-total">0</div>
+              </div>
+              <div class="pill">
+                <div class="l">Última sincronización</div>
+                <div class="n n-text" id="cfg-last">Sin datos</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel">
+            <h2>Contador de registros e importaciones</h2>
+            <div class="import-summary">
+              <div class="pill">
+                <div class="l">Inicialmente registrados</div>
+                <div class="n mono" id="cfg-stat-baseline">0</div>
+              </div>
+              <div class="pill">
+                <div class="l">Registros nuevos</div>
+                <div class="n mono" id="cfg-stat-new">0</div>
+              </div>
+              <div class="pill">
+                <div class="l">Modificaciones</div>
+                <div class="n mono" id="cfg-stat-mods">0</div>
+              </div>
+            </div>
+            <p class="field-note">Estos números aparecen en el PDF del evento y se acumulan automáticamente en cada importación. Usa este botón para fijar la cantidad actual como línea base sin borrar ningún corredor.</p>
+            <button type="button" class="btn btn-sm" id="btn-reset-event-stats" style="margin-top:10px;">Fijar cantidad actual como línea base</button>
+          </div>
+
+          <div class="danger-zone">
+            <h3>Zona de riesgo</h3>
+            <p>Esto borra permanentemente la base de corredores y todos los estados de entrega/devolución en el Google Sheet compartido, para todos los dispositivos.</p>
+            <button type="button" class="btn btn-red" id="btn-reset">Borrar toda la base de datos</button>
+          </div>
+        </section>
+
+      </main>
+    </div>
+  </div>
 
   <!-- MODAL: NUEVO / EDITAR CORREDOR -->
   <div class="modal-backdrop" id="runner-modal" role="dialog" aria-modal="true" aria-labelledby="runner-modal-title">
     <div class="modal-card">
       <div class="modal-header">
         <h3 id="runner-modal-title">Nuevo corredor</h3>
-        <button type="button" class="btn btn-sm btn-ghost" id="btn-runner-modal-close">✕</button>
+        <button type="button" class="btn btn-sm btn-ghost" id="btn-runner-modal-close" aria-label="Cerrar">×</button>
       </div>
       <form id="runner-form">
         <div class="modal-body">
@@ -521,13 +652,13 @@
     <div class="modal-card">
       <div class="modal-header">
         <h3 id="quick-modal-title">Asignar dorsal</h3>
-        <button type="button" class="btn btn-sm btn-ghost" id="btn-quick-modal-close">✕</button>
+        <button type="button" class="btn btn-sm btn-ghost" id="btn-quick-modal-close" aria-label="Cerrar">×</button>
       </div>
       <form id="quick-entry-form">
         <div class="modal-body">
-          <div style="margin-bottom:14px; display:flex; align-items:center; justify-content:space-between; background:var(--surface-2); border:1px solid var(--border); padding:10px 14px; border-radius:10px;">
-            <span style="font-size:12px; color:var(--text-muted); text-transform:uppercase; font-weight:700;">Hora capturada</span>
-            <span class="mono" id="qm-time" style="font-size:18px; font-weight:700; color:var(--yellow);">--:--:--.--</span>
+          <div class="captured-time-banner">
+            <span class="captured-time-lbl">Hora capturada</span>
+            <span class="mono captured-time-val" id="qm-time">--:--:--.--</span>
           </div>
           <div class="form-field">
             <label for="qm-bib">Número de dorsal</label>
@@ -537,7 +668,7 @@
         </div>
         <div class="modal-footer" style="justify-content:space-between;">
           <button type="button" class="btn btn-red btn-sm" id="btn-quick-modal-delete">Eliminar marca</button>
-          <div style="display:flex; gap:8px;">
+          <div class="action-group">
             <button type="button" class="btn btn-ghost" id="btn-quick-modal-cancel">Cancelar</button>
             <button type="submit" class="btn btn-primary">Guardar dorsal</button>
           </div>
@@ -551,7 +682,7 @@
     <div class="modal-card">
       <div class="modal-header">
         <h3 id="new-race-modal-title">Nueva carrera</h3>
-        <button type="button" class="btn btn-sm btn-ghost" id="btn-new-race-close">✕</button>
+        <button type="button" class="btn btn-sm btn-ghost" id="btn-new-race-close" aria-label="Cerrar">×</button>
       </div>
       <form id="new-race-form">
         <div class="modal-body">
@@ -576,7 +707,7 @@
   </div>
 
   <div class="toast" id="toast"><span class="dot"></span><span id="toast-msg"></span></div>
-  <button class="btn btn-primary tv-exit-btn" id="btn-tv-exit">Salir del Modo TV</button>
+  <button type="button" class="btn btn-primary tv-exit-btn" id="btn-tv-exit">Salir del Modo TV</button>
 </body>
 
 </html>

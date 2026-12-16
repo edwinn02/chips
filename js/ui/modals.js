@@ -182,7 +182,7 @@ export function updateQuickEntryPreview() {
   const r = state.runners.find(x => x.bib === bib);
   if (!r) {
     box.className = 'runner-preview-box warn';
-    box.innerHTML = `⚠ Dorsal <strong>${escapeHtml(bib)}</strong> no está en la base local.`;
+    box.innerHTML = `Dorsal <strong>${escapeHtml(bib)}</strong> no está en la base local.`;
     return;
   }
 
@@ -287,7 +287,7 @@ export async function saveQuickEntryFromModal({ onAfterUpdate } = {}) {
     entry.runnerName = result.runnerName || entry.runnerName;
     await syncFromSheet(false, true);
   }
-  showToast(`✓ Dorsal #${newBib} guardado (${entry.time})`);
+  showToast(`Dorsal #${newBib} guardado (${entry.time})`);
 }
 
 export async function deleteQuickEntryFromModal({ onAfterUpdate } = {}) {
