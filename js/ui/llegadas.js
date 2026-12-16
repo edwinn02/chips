@@ -695,11 +695,29 @@ export function captureBlankTimestamp({ onAfterUpdate } = {}) {
   });
 }
 
-export function quickRegisterArrival({ onAfterUpdate } = {}) {
+export function findLocalRunnerByBib(rawBib) {
+  const clean = String(rawBib || '').trim();
+  if (!clean) return null;
+  const exact = state.runners.find(x => String(x.bib || '').trim() === clean);
+  if (exact) return exact;
+  if (/^\d+$/.test(clean)) {
+    const asNum = String(parseInt(clean, 10));
+    const numMatch = state.runners.find(x => {
+      const rb = String(x.bib || '').trim();
+      return /^\d+$/.test(rb) && String(parseInt(rb, 10)) === asNum;
+    });
+    if (numMatch) return numMatch;
+  }
+  return null;
+}
+
+export function quickRegisterArrival({ bibOverride = null, skipFocus = false, onAfterUpdate } = {}) {
   const input = document.getElementById('quick-bib-input');
-  if (!input) return;
-  const bib = input.value.trim();
-  if (!bib) return;
+  const rawBib = bibOverride !== null ? String(bibOverride).trim() : (input ? input.value.trim() : '');
+  if (!rawBib) return { ok: false };
+
+  const localRunner = findLocalRunnerByBib(rawBib);
+  const bib = localRunner ? localRunner.bib : rawBib;
 
   const time = nowTimeStr(state.serverClockOffsetMs, true);
   const arrivalTs = officialTimestamp(state.serverClockOffsetMs);
@@ -707,11 +725,11 @@ export function quickRegisterArrival({ onAfterUpdate } = {}) {
   const entryId = 'q-' + newId();
   const lapsMode = !!state.raceConfig.lapsEnabled;
 
-  // Limpiar y devolver el foco de inmediato para seguir capturando dorsales sin demora
-  input.value = '';
-  input.focus();
-
-  const localRunner = state.runners.find(x => x.bib === bib);
+  // Limpiar y devolver el foco de inmediato en entrada manual (sin abrir teclado en modo voz)
+  if (bibOverride === null && input) {
+    input.value = '';
+    if (!skipFocus) input.focus();
+  }
 
   // En modo Vueltas: protección anti-doble-Enter (< 8 segundos desde la vuelta anterior del mismo dorsal)
   if (lapsMode && localRunner && localRunner.laps && localRunner.laps.length) {
@@ -721,7 +739,7 @@ export function quickRegisterArrival({ onAfterUpdate } = {}) {
     if (prevMs !== null && curMs !== null && Math.abs(curMs - prevMs) < MIN_LAP_GAP_MS) {
       playFeedback('error');
       showToast(`Dorsal ${bib} ya marcó hace menos de 8 segundos (protección contra doble toque).`, true);
-      return;
+      return { ok: false, tooSoon: true, bib, time };
     }
   }
 
@@ -792,7 +810,14 @@ export function quickRegisterArrival({ onAfterUpdate } = {}) {
       );
     }
     if (onAfterUpdate) onAfterUpdate();
-    return;
+    return {
+      ok: true,
+      bib,
+      time,
+      matched: !!localRunner,
+      runnerName: localRunner ? fullName(localRunner) : '',
+      lapNumber: optimisticLapNum || undefined
+    };
   }
 
   renderQuickLog();
@@ -844,15 +869,15 @@ export function quickRegisterArrival({ onAfterUpdate } = {}) {
 
       if (!result.matched) {
         playFeedback('error');
-        showToast(`⚠ Dorsal ${bib} no encontrado. Se guardó en el historial para revisar.`, true);
+        showToast(`Dorsal ${bib} no encontrado. Se guardó en el historial para revisar.`, true);
       } else if (result.tooSoon) {
         playFeedback('error');
-        showToast(`⚠ Dorsal ${bib} marcó muy seguido (<8s), ignorado.`, true);
+        showToast(`Dorsal ${bib} marcó muy seguido (<8s), ignorado.`, true);
       } else if (result.wasOfficial) {
         const lapLabel = lapsMode && (result.lapNumber || optimisticLapNum)
           ? `Vuelta ${result.lapNumber || optimisticLapNum} · `
           : '';
-        showToast(`✓ ${lapLabel}${result.runnerName || 'Dorsal ' + bib}: ${time}`);
+        showToast(`${lapLabel}${result.runnerName || 'Dorsal ' + bib}: ${time}`);
       } else {
         showToast(
           `Dorsal ${bib} ya tenía llegada a las ${result.existingTime} — activa "Modo Vueltas" para permitir múltiples pasos.`,
@@ -901,4 +926,13 @@ export function quickRegisterArrival({ onAfterUpdate } = {}) {
       if (onAfterUpdate) onAfterUpdate();
     }
   });
+
+  return {
+    ok: true,
+    bib,
+    time,
+    matched: !!localRunner,
+    runnerName: localRunner ? fullName(localRunner) : '',
+    lapNumber: optimisticLapNum || undefined
+  };
 }

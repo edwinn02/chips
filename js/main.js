@@ -90,6 +90,11 @@ import {
   createNewRaceFromModal,
   deleteRaceById
 } from './ui/races.js';
+import {
+  initVoiceDictation,
+  stopVoiceDictation,
+  isVoiceDictationActive
+} from './ui/voiceDictation.js';
 
 function renderActiveView() {
   renderRaceSelector();
@@ -158,6 +163,10 @@ const VIEW_META = {
 };
 
 function switchView(view) {
+  if (view !== 'llegadas' && isVoiceDictationActive()) {
+    stopVoiceDictation(true);
+    showToast('Dictado por voz pausado al cambiar de vista');
+  }
   state.activeView = view;
   document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
   const target = document.getElementById('view-' + view);
@@ -640,6 +649,7 @@ document.addEventListener('DOMContentLoaded', () => {
   };
   document.getElementById('btn-quick-register').addEventListener('click', () => quickRegisterArrival(quickCallbacks));
   document.getElementById('btn-quick-capture-time').addEventListener('click', () => captureBlankTimestamp(quickCallbacks));
+  initVoiceDictation(quickCallbacks);
   document.getElementById('quick-bib-input').addEventListener('keydown', e => {
     if (e.key === 'Enter') {
       e.preventDefault();

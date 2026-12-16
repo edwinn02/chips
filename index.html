@@ -15,10 +15,10 @@
   <link
     href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="./css/styles.css?v=14">
+  <link rel="stylesheet" href="./css/styles.css?v=15">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js" defer></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" defer></script>
-  <script type="module" src="./js/main.js?v=14"></script>
+  <script type="module" src="./js/main.js?v=15"></script>
 </head>
 
 <body>
@@ -367,6 +367,33 @@
             </div>
             <div class="quick-capture-bar">
               <button type="button" class="btn btn-capture-big" id="btn-quick-capture-time">Capturar tiempo ahora (sin dorsal)</button>
+              <button type="button" class="btn btn-voice-main" id="btn-voice-toggle">
+                <svg class="btn-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="square" aria-hidden="true">
+                  <rect x="6" y="2" width="4" height="7" rx="2"/>
+                  <path d="M3.5 7.5a4.5 4.5 0 0 0 9 0M8 12v2.5M5.5 14.5h5"/>
+                </svg>
+                <span class="voice-btn-label">Dictado por voz</span>
+              </button>
+            </div>
+            <div class="voice-box" id="voice-status-box">
+              <div class="voice-box-top">
+                <div class="voice-state-wrap">
+                  <span class="voice-live-dot" id="voice-live-dot" aria-hidden="true"></span>
+                  <span class="voice-state-label" id="voice-state-label">Dictado manos libres inactivo</span>
+                </div>
+                <span class="voice-last-badge mono" id="voice-last-badge" style="display:none;"></span>
+              </div>
+              <div class="voice-transcript" id="voice-transcript">Activa el micrófono y di los números de dorsal en voz alta (ej. "104", "218") o di "tiempo" para capturar sin dorsal.</div>
+              <div class="voice-options">
+                <label class="inline-check">
+                  <input type="checkbox" id="chk-voice-only-known">
+                  <span>Solo dorsales en base (ignora ruido)</span>
+                </label>
+                <label class="inline-check">
+                  <input type="checkbox" id="chk-voice-tts">
+                  <span>Confirmar dorsal en voz alta</span>
+                </label>
+              </div>
             </div>
             <div id="quick-log-list" class="quick-log-list"></div>
           </div>

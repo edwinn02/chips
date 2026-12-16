@@ -32,6 +32,7 @@ import {
   computeRoundRankings
 } from '../js/ui/cronometro.js';
 import { runnersCacheKeyFor, configCacheKeyFor, revCacheKeyFor, parseRunnerLaps } from '../js/state.js';
+import { parseVoiceTranscript, createVoiceDeduplicator } from '../js/voice.js';
 
 test('escapeHtml protege contra XSS y comillas en nombres', () => {
   assert.equal(escapeHtml("O'Connor"), 'O&#39;Connor');
@@ -337,4 +338,25 @@ test('Todos los getElementById estáticos en js/ existen en index.html y no hay 
   // Verificar sintaxis de service-worker.js
   const swSrc = fs.readFileSync(path.join(root, 'service-worker.js'), 'utf8');
   assert.doesNotThrow(() => new vm.Script(swSrc, { filename: 'service-worker.js' }));
+});
+
+test('parseVoiceTranscript interpreta dorsales hablados en español, dígitos, ceros y comandos', () => {
+  assert.deepEqual(parseVoiceTranscript('104'), { bibs: ['104'], command: null });
+  assert.deepEqual(parseVoiceTranscript('104, 218 y 305'), { bibs: ['104', '218', '305'], command: null });
+  assert.deepEqual(parseVoiceTranscript('dorsal ciento veinticuatro'), { bibs: ['124'], command: null });
+  assert.deepEqual(parseVoiceTranscript('pasa treinta y cinco y cuarenta y dos'), { bibs: ['35', '42'], command: null });
+  assert.deepEqual(parseVoiceTranscript('cien veinte'), { bibs: ['100', '20'], command: null });
+  assert.deepEqual(parseVoiceTranscript('ciento veinte'), { bibs: ['120'], command: null });
+  assert.deepEqual(parseVoiceTranscript('cero quince'), { bibs: ['015'], command: null });
+  assert.deepEqual(parseVoiceTranscript('dos mil cinco'), { bibs: ['2005'], command: null });
+  assert.deepEqual(parseVoiceTranscript('tiempo'), { bibs: [], command: 'capture' });
+  assert.deepEqual(parseVoiceTranscript('detener dictado'), { bibs: [], command: 'stop' });
+  assert.deepEqual(parseVoiceTranscript('vamos equipo animo'), { bibs: [], command: null });
+
+  const dedup = createVoiceDeduplicator(4000);
+  assert.equal(dedup.shouldAccept('104', 1000), true);
+  assert.equal(dedup.shouldAccept('104', 2500), false);
+  assert.equal(dedup.shouldAccept('0104', 3000), false);
+  assert.equal(dedup.shouldAccept('218', 3000), true);
+  assert.equal(dedup.shouldAccept('104', 5500), true);
 });

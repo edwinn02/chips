@@ -1626,10 +1626,11 @@ textarea::placeholder {
   display: flex;
   gap: 8px;
   margin-top: 8px;
+  flex-wrap: wrap;
 }
 
 .btn-capture-big {
-  flex: 1;
+  flex: 1 1 220px;
   height: 40px;
   font-weight: 600;
   background: var(--green-bg);
@@ -1640,6 +1641,97 @@ textarea::placeholder {
 .btn-capture-big:hover {
   background: #D5ECDF;
   border-color: var(--green);
+}
+
+.btn-voice-main {
+  flex: 0 1 auto;
+  min-width: 175px;
+  height: 40px;
+  font-weight: 600;
+}
+
+.voice-box {
+  margin-top: 10px;
+  padding: 12px 14px;
+  border-radius: var(--r-control);
+  border: 1px solid var(--border);
+  background: var(--raised);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.voice-box.listening {
+  border-color: var(--red-border);
+  background: var(--red-bg);
+}
+
+.voice-box-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.voice-state-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.voice-live-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.voice-live-dot.live {
+  background: var(--accent);
+  animation: pulse 1s infinite;
+}
+
+.voice-state-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.voice-last-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 3px;
+  background: var(--surface);
+  border: 1px solid var(--green-border);
+  color: var(--green);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.voice-transcript {
+  font-size: 13px;
+  color: var(--text-secondary);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-control);
+  padding: 8px 10px;
+  min-height: 36px;
+}
+
+.voice-transcript.interim {
+  color: var(--text);
+  border-color: var(--control-border);
+}
+
+.voice-options {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+  color: var(--text-secondary);
 }
 
 .quick-log-list {
@@ -2313,6 +2405,10 @@ input[type=file].file-input-visible {
   .exclude-overall-label {
     margin-left: 0;
     width: 100%;
+  }
+
+  .btn-voice-main {
+    flex: 1 1 100%;
   }
 }
 
