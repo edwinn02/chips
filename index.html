@@ -15,18 +15,20 @@
   <link
     href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="./css/styles.css?v=16">
+  <link rel="stylesheet" href="./css/styles.css?v=17">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js" defer></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" defer></script>
-  <script type="module" src="./js/main.js?v=16"></script>
+  <script type="module" src="./js/main.js?v=17"></script>
 </head>
 
 <body>
 
+  <div class="sidebar-backdrop" id="sidebar-backdrop" aria-hidden="true"></div>
+
   <div class="app-shell">
 
-    <!-- SIDEBAR (Desktop L-frame) -->
-    <aside class="sidebar" aria-label="Navegación principal">
+    <!-- SIDEBAR (Desktop L-frame / Mobile collapsible left drawer) -->
+    <aside class="sidebar" id="app-sidebar" aria-label="Navegación principal">
       <div class="sidebar-brand">
         <img id="app-logo" src="" alt="Logo de la carrera" style="display:none; height:32px; max-width:36px; border-radius:4px; object-fit:contain;">
         <div class="brand-mark" id="app-logo-badge" aria-hidden="true">
@@ -40,6 +42,7 @@
           <span class="brand-name">Papaya25</span>
           <span class="brand-sub">Control de carrera</span>
         </div>
+        <button type="button" class="sidebar-close-btn" id="btn-close-sidebar" aria-label="Cerrar menú" title="Cerrar menú">×</button>
       </div>
 
       <nav class="tabs sidebar-nav" aria-label="Vistas">
@@ -106,6 +109,11 @@
 
       <header class="topbar">
         <div class="topbar-left">
+          <button type="button" class="mobile-menu-btn" id="btn-mobile-menu" aria-label="Abrir menú" aria-controls="app-sidebar" aria-expanded="false" title="Menú">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="square" aria-hidden="true">
+              <path d="M2.5 4h11M2.5 8h11M2.5 12h11"/>
+            </svg>
+          </button>
           <div class="mobile-brand" aria-hidden="true">
             <svg width="24" height="24" viewBox="0 0 28 28" fill="none">
               <rect width="28" height="28" rx="4" fill="#C42221"/>
@@ -136,17 +144,6 @@
           </div>
         </div>
       </header>
-
-      <!-- MOBILE HORIZONTAL TABS (shown below 960px) -->
-      <nav class="tabs mobile-tabs" aria-label="Navegación móvil">
-        <button type="button" class="active" data-view="dashboard">Dashboard</button>
-        <button type="button" data-view="entrega">Entrega</button>
-        <button type="button" data-view="cronometro">Cronómetro</button>
-        <button type="button" class="mobile-nav-checkpoint" data-view="checkpoint" style="display:none;">Punto Control</button>
-        <button type="button" class="mobile-nav-timing" data-view="llegadas" style="display:none;">Llegadas</button>
-        <button type="button" class="mobile-nav-timing" data-view="resultados" style="display:none;">Resultados</button>
-        <button type="button" data-view="config">Configuración</button>
-      </nav>
 
       <!-- WHITE WORKING SHEET -->
       <main class="sheet">

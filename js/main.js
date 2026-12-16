@@ -188,7 +188,25 @@ const VIEW_META = {
   }
 };
 
+function openMobileSidebar() {
+  document.body.classList.add('sidebar-open');
+  const btn = document.getElementById('btn-mobile-menu');
+  if (btn) btn.setAttribute('aria-expanded', 'true');
+}
+
+function closeMobileSidebar() {
+  document.body.classList.remove('sidebar-open');
+  const btn = document.getElementById('btn-mobile-menu');
+  if (btn) btn.setAttribute('aria-expanded', 'false');
+}
+
+function toggleMobileSidebar() {
+  if (document.body.classList.contains('sidebar-open')) closeMobileSidebar();
+  else openMobileSidebar();
+}
+
 function switchView(view) {
+  closeMobileSidebar();
   if (isVoiceDictationActive()) {
     stopVoiceDictation(true);
     showToast('Dictado por voz pausado al cambiar de vista');
@@ -477,10 +495,13 @@ document.addEventListener('DOMContentLoaded', () => {
       .catch(err => console.warn('PWA:', err));
   }
 
-  // Navegación
+  // Navegación y menú lateral móvil
   document.querySelectorAll('nav.tabs button').forEach(btn => {
     btn.addEventListener('click', () => switchView(btn.dataset.view));
   });
+  document.getElementById('btn-mobile-menu').addEventListener('click', toggleMobileSidebar);
+  document.getElementById('btn-close-sidebar').addEventListener('click', closeMobileSidebar);
+  document.getElementById('sidebar-backdrop').addEventListener('click', closeMobileSidebar);
   document.getElementById('btn-go-config').addEventListener('click', () => switchView('config'));
 
   // Botón Nuevo Corredor + Modal Corredor
@@ -520,6 +541,7 @@ document.addEventListener('DOMContentLoaded', () => {
   // Cerrar modales con Escape y atajos de teclado del Cronómetro (Espacio / Enter / R)
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape') {
+      closeMobileSidebar();
       closeRunnerModal();
       closeQuickEntryModal();
       closeNewRaceModal();
