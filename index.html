@@ -15,10 +15,10 @@
   <link
     href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="./css/styles.css?v=15">
+  <link rel="stylesheet" href="./css/styles.css?v=16">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js" defer></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" defer></script>
-  <script type="module" src="./js/main.js?v=15"></script>
+  <script type="module" src="./js/main.js?v=16"></script>
 </head>
 
 <body>
@@ -65,6 +65,13 @@
             <path d="M8 9V6.5M6.5 2h3"/>
           </svg>
           <span>Cronómetro</span>
+        </button>
+        <button type="button" id="nav-checkpoint" data-view="checkpoint" style="display:none;">
+          <svg class="nav-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="square" aria-hidden="true">
+            <circle cx="8" cy="7" r="4"/>
+            <path d="M8 11v3M6.2 7l1.3 1.3L10 5.8"/>
+          </svg>
+          <span>Punto de Control</span>
         </button>
         <button type="button" id="nav-llegadas" data-view="llegadas" style="display:none;">
           <svg class="nav-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="square" aria-hidden="true">
@@ -135,6 +142,7 @@
         <button type="button" class="active" data-view="dashboard">Dashboard</button>
         <button type="button" data-view="entrega">Entrega</button>
         <button type="button" data-view="cronometro">Cronómetro</button>
+        <button type="button" class="mobile-nav-checkpoint" data-view="checkpoint" style="display:none;">Punto Control</button>
         <button type="button" class="mobile-nav-timing" data-view="llegadas" style="display:none;">Llegadas</button>
         <button type="button" class="mobile-nav-timing" data-view="resultados" style="display:none;">Resultados</button>
         <button type="button" data-view="config">Configuración</button>
@@ -334,6 +342,118 @@
           </div>
         </section>
 
+    <!-- PUNTO DE CONTROL (Verificación en ruta con ventajas de Llegadas) -->
+        <section class="view" id="view-checkpoint">
+          <div class="kpi-strip kpi-strip-4">
+            <div class="kpi-cell stat-clickable cp-kpi-filter" data-cpfilter="done">
+              <div class="kpi-lbl">Pasaron PC</div>
+              <div class="kpi-val val-positive" id="cp-stat-passed">0</div>
+              <div class="kpi-sub" id="cp-stat-passed-pct">0% del total</div>
+            </div>
+            <div class="kpi-cell stat-clickable cp-kpi-filter" data-cpfilter="pending">
+              <div class="kpi-lbl">Faltan por pasar</div>
+              <div class="kpi-val" id="cp-stat-pending">0</div>
+              <div class="kpi-sub">pendientes de verificar</div>
+            </div>
+            <div class="kpi-cell stat-clickable cp-kpi-filter" data-cpfilter="in_route">
+              <div class="kpi-lbl">En ruta (PC sin meta)</div>
+              <div class="kpi-val val-info" id="cp-stat-in-route">0</div>
+              <div class="kpi-sub">ya pasaron el punto</div>
+            </div>
+            <div class="kpi-cell stat-clickable cp-kpi-filter" data-cpfilter="missing_cp">
+              <div class="kpi-lbl">Llegaron sin PC</div>
+              <div class="kpi-val val-negative" id="cp-stat-missing">0</div>
+              <div class="kpi-sub">alerta de verificación</div>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <h2>Nombre del punto de control</h2>
+              <span class="panel-meta">Aparece en Resultados y Excel</span>
+            </div>
+            <div class="field-row">
+              <input type="text" id="cp-name-input" placeholder="Ej: Retorno Km 2.5 / Punto de Control" autocomplete="off">
+              <button type="button" class="btn btn-sm btn-primary" id="btn-cp-save-name">Guardar nombre</button>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <h2>Entrada rápida (Verificación en ruta)</h2>
+              <span class="config-badge ok" id="cp-quick-count-badge">0 registros</span>
+            </div>
+            <p class="search-hint" style="margin-top:0;">Escribe el número de dorsal y presiona Enter, usa el dictado por voz manos libres, o toca "Capturar tiempo ahora" si pasan en grupo.</p>
+            <div class="search-row">
+              <input type="text" id="cp-quick-bib-input" inputmode="numeric" placeholder="Número de dorsal…" autocomplete="off">
+              <button type="button" class="btn btn-primary" id="btn-cp-quick-register">Verificar paso</button>
+            </div>
+            <div class="quick-capture-bar">
+              <button type="button" class="btn btn-capture-big" id="btn-cp-quick-capture">Capturar tiempo ahora (sin dorsal)</button>
+              <button type="button" class="btn btn-voice-main" id="btn-cp-voice-toggle">
+                <svg class="btn-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="square" aria-hidden="true">
+                  <rect x="6" y="2" width="4" height="7" rx="2"/>
+                  <path d="M3.5 7.5a4.5 4.5 0 0 0 9 0M8 12v2.5M5.5 14.5h5"/>
+                </svg>
+                <span class="voice-btn-label">Dictado por voz</span>
+              </button>
+            </div>
+            <div class="voice-box" id="cp-voice-status-box">
+              <div class="voice-box-top">
+                <div class="voice-state-wrap">
+                  <span class="voice-live-dot" id="cp-voice-live-dot" aria-hidden="true"></span>
+                  <span class="voice-state-label" id="cp-voice-state-label">Dictado manos libres inactivo</span>
+                </div>
+                <span class="voice-last-badge mono" id="cp-voice-last-badge" style="display:none;"></span>
+              </div>
+              <div class="voice-transcript" id="cp-voice-transcript">Activa el micrófono y di los dorsales que pasan por el punto de control (ej. "104", "218") o di "tiempo".</div>
+              <div class="voice-options">
+                <label class="inline-check">
+                  <input type="checkbox" id="chk-cp-voice-only-known">
+                  <span>Solo dorsales en base (ignora ruido)</span>
+                </label>
+                <label class="inline-check">
+                  <input type="checkbox" id="chk-cp-voice-tts">
+                  <span>Confirmar dorsal en voz alta</span>
+                </label>
+              </div>
+            </div>
+            <div id="cp-quick-log-list" class="quick-log-list"></div>
+          </div>
+
+          <div class="panel clock-panel">
+            <div class="panel-head">
+              <div>
+                <h2>Hora oficial de Panamá</h2>
+                <p class="search-hint" id="cp-clock-status" style="margin-top:2px;">Sincronizando con la hora oficial del evento…</p>
+              </div>
+              <span class="clock-live mono" id="cp-live-clock">--:--:--</span>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <h2>Verificar corredores en punto de control</h2>
+              <div class="action-group">
+                <button type="button" class="btn btn-sm btn-primary" id="btn-new-runner-checkpoint">+ Nuevo corredor</button>
+                <button type="button" class="btn btn-sm" id="btn-export-cp-excel">Exportar Excel PC</button>
+                <button type="button" class="btn btn-sm" id="btn-refresh-checkpoint">Sincronizar</button>
+              </div>
+            </div>
+            <div class="filter-chips" role="tablist" aria-label="Filtrar punto de control">
+              <button type="button" class="chip-filter active" data-cpfilter="all">Todos</button>
+              <button type="button" class="chip-filter" data-cpfilter="pending">Sin pasar PC</button>
+              <button type="button" class="chip-filter" data-cpfilter="done">Pasaron PC (Orden de paso)</button>
+              <button type="button" class="chip-filter" data-cpfilter="in_route">En ruta</button>
+              <button type="button" class="chip-filter" data-cpfilter="missing_cp">Alerta: Sin PC</button>
+            </div>
+            <div class="search-row">
+              <input type="text" id="cp-search-input" placeholder="Buscar por nombre, apellido, cédula, dorsal o EPC…" autocomplete="off">
+            </div>
+            <div class="runner-list" id="cp-runner-list"></div>
+          </div>
+        </section>
+
         <!-- LLEGADAS (cronometraje manual) -->
         <section class="view" id="view-llegadas">
           <div class="panel">
@@ -490,6 +610,12 @@
               <span class="toggle-strong">Habilitar módulo de Cronometraje (Llegadas y Resultados)</span>
             </label>
             <p class="search-hint">Activa esto solo en los dispositivos que vayan a registrar llegadas o ver tiempos. Mantenlo apagado en los puntos de entrega.</p>
+
+            <label class="inline-check" style="margin-top:16px;">
+              <input type="checkbox" id="toggle-checkpoint">
+              <span class="toggle-strong">Habilitar módulo de Punto de Control (Verificación en ruta / Retorno)</span>
+            </label>
+            <p class="search-hint">Activa esto en el dispositivo ubicado en el retorno o punto intermedio para verificar el paso obligatorio de cada corredor, con entrada rápida, dictado por voz y cruce automático en Resultados.</p>
 
             <label class="inline-check" style="margin-top:16px;">
               <input type="checkbox" id="toggle-laps-config">

@@ -2,6 +2,7 @@ import {
   GAS_URL_KEY,
   LAST_SYNC_KEY,
   TIMING_MODULE_KEY,
+  CHECKPOINT_MODULE_KEY,
   DEVICE_ID_KEY,
   RUNNERS_CACHE_KEY,
   CONFIG_CACHE_KEY,
@@ -47,6 +48,8 @@ export function parseRunnerLaps(rawLaps, fallbackArrival, fallbackTs) {
 export function normalizeRunner(r) {
   const arrivalTime = sanitizeTime(r.arrival_time);
   const arrivalTs = r.arrival_timestamp || '';
+  const checkpointTime = sanitizeTime(r.checkpoint_time);
+  const checkpointTs = r.checkpoint_timestamp || '';
   return {
     ...r,
     bib: r.bib === undefined || r.bib === null ? '' : String(r.bib).trim(),
@@ -59,6 +62,9 @@ export function normalizeRunner(r) {
     net_time: sanitizeTime(r.net_time),
     penalty_sec: Math.max(0, Number(r.penalty_sec || 0) || 0),
     laps: parseRunnerLaps(r.laps, arrivalTime, arrivalTs),
+    checkpoint_time: checkpointTime,
+    checkpoint_timestamp: checkpointTs,
+    checkpoint_laps: parseRunnerLaps(r.checkpoint_laps, checkpointTime, checkpointTs),
     version: Number(r.version || 0)
   };
 }
@@ -136,6 +142,7 @@ export const state = {
   lastSync: safeStorageGet(LAST_SYNC_KEY) || null,
   dataRev: safeStorageGet(revCacheKeyFor(initialRaceId)) || '',
   isTimingEnabled: safeStorageGet(TIMING_MODULE_KEY) === 'true',
+  isCheckpointEnabled: safeStorageGet(CHECKPOINT_MODULE_KEY) === 'true',
   soundEnabled: safeStorageGet(SOUND_ENABLED_KEY) !== 'false',
   offlineQueue: safeJsonParse(safeStorageGet(OFFLINE_QUEUE_KEY), []),
   deviceId: storedDeviceId,
@@ -145,6 +152,7 @@ export const state = {
     raceDate: cachedConfig.raceDate || '',
     heatStartTimes: cachedConfig.heatStartTimes || {},
     lapsEnabled: !!cachedConfig.lapsEnabled,
+    checkpointName: cachedConfig.checkpointName || 'Punto de Control',
     eventStats: cachedConfig.eventStats || null
   },
   serverClockOffsetMs: 0,
@@ -154,12 +162,16 @@ export const state = {
   isPosting: false,
   pendingLocalEdits: {},
   arrivalEditOpen: {},
+  checkpointEditOpen: {},
   arrivalLog: [],
+  checkpointLog: [],
   activeView: 'dashboard',
   currentFilter: 'all',
   currentQuery: '',
   arrivalFilter: 'all',
   arrivalQuery: '',
+  checkpointFilter: 'all',
+  checkpointQuery: '',
   quickEntrySeq: 0
 };
 
@@ -192,12 +204,15 @@ export function switchActiveRaceState(newRaceId) {
     raceDate: nextCfg.raceDate || (raceMeta ? raceMeta.date : ''),
     heatStartTimes: nextCfg.heatStartTimes || {},
     lapsEnabled: !!nextCfg.lapsEnabled,
+    checkpointName: nextCfg.checkpointName || 'Punto de Control',
     eventStats: nextCfg.eventStats || null
   };
   state.dataRev = safeStorageGet(revCacheKeyFor(targetId)) || '';
   state.arrivalLog = [];
+  state.checkpointLog = [];
   state.pendingLocalEdits = {};
   state.arrivalEditOpen = {};
+  state.checkpointEditOpen = {};
 }
 
 export function removeRaceLocalCache(raceId) {
@@ -236,6 +251,11 @@ export function persistTimingEnabled(enabled) {
   safeStorageSet(TIMING_MODULE_KEY, String(state.isTimingEnabled));
 }
 
+export function persistCheckpointEnabled(enabled) {
+  state.isCheckpointEnabled = !!enabled;
+  safeStorageSet(CHECKPOINT_MODULE_KEY, String(state.isCheckpointEnabled));
+}
+
 export function persistSoundEnabled(enabled) {
   state.soundEnabled = !!enabled;
   safeStorageSet(SOUND_ENABLED_KEY, String(state.soundEnabled));
@@ -252,7 +272,7 @@ export function countQueuedVersionBumps(bib) {
   return state.offlineQueue.filter(
     op =>
       (op.raceId || DEFAULT_RACE_ID) === state.activeRaceId &&
-      (op.action === 'updateStatus' || op.action === 'updateArrival' || op.action === 'quickArrival') &&
+      (op.action === 'updateStatus' || op.action === 'updateArrival' || op.action === 'quickArrival' || op.action === 'updateCheckpoint' || op.action === 'quickCheckpoint') &&
       op.payload &&
       String(op.payload.bib) === String(bib)
   ).length;

@@ -1,5 +1,5 @@
-const CACHE_NAME = 'carrera-chips-v15';
-const CDN_CACHE_NAME = 'carrera-chips-cdn-v15';
+const CACHE_NAME = 'carrera-chips-v16';
+const CDN_CACHE_NAME = 'carrera-chips-cdn-v16';
 
 const APP_SHELL = [
   './',
@@ -20,6 +20,7 @@ const APP_SHELL = [
   './js/ui/dashboard.js',
   './js/ui/entrega.js',
   './js/ui/cronometro.js',
+  './js/ui/checkpoint.js',
   './js/ui/llegadas.js',
   './js/ui/voiceDictation.js',
   './js/ui/resultados.js',

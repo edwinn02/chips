@@ -47,13 +47,19 @@ export function updateConnBadge() {
 }
 
 export function updateClockStatus() {
-  const el = document.getElementById('clock-status');
-  if (!el) return;
   const diff = Math.round(state.serverClockOffsetMs / 1000);
-  el.textContent = state.clockIsSynced
+  const text = state.clockIsSynced
     ? `Hora oficial del servidor en Panamá · ajuste del dispositivo: ${diff >= 0 ? '+' : ''}${diff}s`
     : 'Hora de Panamá calculada localmente · pendiente de confirmar con el servidor';
-  el.style.color = state.clockIsSynced ? 'var(--green)' : 'var(--amber)';
+  const color = state.clockIsSynced ? 'var(--green)' : 'var(--amber)';
+
+  for (const id of ['clock-status', 'cp-clock-status']) {
+    const el = document.getElementById(id);
+    if (el) {
+      el.textContent = text;
+      el.style.color = color;
+    }
+  }
 }
 
 export function applyLogo() {

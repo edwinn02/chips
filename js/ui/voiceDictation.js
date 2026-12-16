@@ -5,6 +5,10 @@ import {
   quickRegisterArrival,
   captureBlankTimestamp
 } from './llegadas.js';
+import {
+  quickRegisterCheckpoint,
+  captureBlankCheckpointTimestamp
+} from './checkpoint.js';
 import { showToast } from './toast.js';
 import { playFeedback } from './sound.js';
 
@@ -16,359 +20,408 @@ const SpeechRecognitionApi =
     ? (window.SpeechRecognition || window.webkitSpeechRecognition || null)
     : null;
 
-const deduper = createVoiceDeduplicator(4000);
+let activeController = null;
 
-let recognition = null;
-let isListening = false;
-let restartTimer = null;
-let consecutiveErrors = 0;
-let wakeLockSentinel = null;
-let onUpdateCallback = null;
-let onlyKnownBibs = false;
-let ttsEnabled = false;
-let lastRegisteredText = '';
+function createVoiceController({ ids, onRegisterBib, onCaptureBlank, onAfterUpdate }) {
+  const deduper = createVoiceDeduplicator(4000);
+  let recognition = null;
+  let isListening = false;
+  let restartTimer = null;
+  let consecutiveErrors = 0;
+  let wakeLockSentinel = null;
+  let onlyKnownBibs = false;
+  let ttsEnabled = false;
+  let lastRegisteredText = '';
 
-function loadVoicePrefs() {
-  try {
-    onlyKnownBibs = localStorage.getItem(VOICE_ONLY_KNOWN_KEY) === 'true';
-    ttsEnabled = localStorage.getItem(VOICE_TTS_KEY) === 'true';
-  } catch (_) {}
-}
+  function loadPrefs() {
+    try {
+      onlyKnownBibs = localStorage.getItem(VOICE_ONLY_KNOWN_KEY) === 'true';
+      ttsEnabled = localStorage.getItem(VOICE_TTS_KEY) === 'true';
+    } catch (_) {}
+  }
 
-function saveVoicePrefs() {
-  try {
-    localStorage.setItem(VOICE_ONLY_KNOWN_KEY, String(onlyKnownBibs));
-    localStorage.setItem(VOICE_TTS_KEY, String(ttsEnabled));
-  } catch (_) {}
-}
+  function savePrefs() {
+    try {
+      localStorage.setItem(VOICE_ONLY_KNOWN_KEY, String(onlyKnownBibs));
+      localStorage.setItem(VOICE_TTS_KEY, String(ttsEnabled));
+    } catch (_) {}
+  }
 
-async function acquireVoiceWakeLock() {
-  if (typeof navigator === 'undefined' || !navigator.wakeLock) return;
-  try {
-    if (!wakeLockSentinel) {
-      wakeLockSentinel = await navigator.wakeLock.request('screen');
-      wakeLockSentinel.addEventListener('release', () => {
-        wakeLockSentinel = null;
+  async function acquireWakeLock() {
+    if (typeof navigator === 'undefined' || !navigator.wakeLock) return;
+    try {
+      if (!wakeLockSentinel) {
+        wakeLockSentinel = await navigator.wakeLock.request('screen');
+        wakeLockSentinel.addEventListener('release', () => {
+          wakeLockSentinel = null;
+        });
+      }
+    } catch (_) {}
+  }
+
+  function releaseWakeLock() {
+    if (!wakeLockSentinel) return;
+    try {
+      wakeLockSentinel.release();
+    } catch (_) {}
+    wakeLockSentinel = null;
+  }
+
+  function speakShortConfirmation(text) {
+    if (!ttsEnabled || !state.soundEnabled) return;
+    if (typeof window === 'undefined' || !window.speechSynthesis) return;
+    try {
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(String(text));
+      utter.lang = 'es-PA';
+      utter.rate = 1.18;
+      utter.volume = 0.9;
+      window.speechSynthesis.speak(utter);
+    } catch (_) {}
+  }
+
+  function setTranscriptUI(text, isInterim = false) {
+    const el = document.getElementById(ids.transcript);
+    if (!el) return;
+    el.textContent = text;
+    el.classList.toggle('interim', !!isInterim);
+  }
+
+  function updateUI() {
+    const btn = document.getElementById(ids.toggleBtn);
+    const box = document.getElementById(ids.statusBox);
+    const dot = document.getElementById(ids.liveDot);
+    const stateLbl = document.getElementById(ids.stateLabel);
+    const lastEl = document.getElementById(ids.lastBadge);
+    const onlyChk = document.getElementById(ids.onlyKnownChk);
+    const ttsChk = document.getElementById(ids.ttsChk);
+
+    if (onlyChk) onlyChk.checked = onlyKnownBibs;
+    if (ttsChk) ttsChk.checked = ttsEnabled;
+
+    if (btn) {
+      btn.classList.toggle('btn-accent', isListening);
+      btn.classList.toggle('voice-active', isListening);
+      const labelSpan = btn.querySelector('.voice-btn-label');
+      if (labelSpan) {
+        labelSpan.textContent = isListening ? 'Detener dictado' : 'Dictado por voz';
+      }
+    }
+    if (box) box.classList.toggle('listening', isListening);
+    if (dot) dot.classList.toggle('live', isListening);
+    if (stateLbl) {
+      if (!SpeechRecognitionApi) {
+        stateLbl.textContent = 'No disponible en este navegador (usa Chrome, Edge o Safari)';
+      } else {
+        stateLbl.textContent = isListening
+          ? 'Escuchando en vivo · dicta dorsales en voz alta'
+          : 'Dictado manos libres inactivo';
+      }
+    }
+    if (lastEl) {
+      if (lastRegisteredText) {
+        lastEl.textContent = lastRegisteredText;
+        lastEl.style.display = 'inline-flex';
+      } else {
+        lastEl.style.display = 'none';
+      }
+    }
+  }
+
+  function processFinalTranscript(transcript) {
+    const { bibs, command } = parseVoiceTranscript(transcript);
+
+    if (command === 'stop') {
+      stop(false);
+      showToast('Dictado por voz detenido por comando');
+      return;
+    }
+
+    if (command === 'capture') {
+      onCaptureBlank({ onAfterUpdate });
+      lastRegisteredText = 'Tiempo capturado sin dorsal';
+      setTranscriptUI(`"${transcript}" → Tiempo capturado sin dorsal`, false);
+      speakShortConfirmation('Tiempo');
+      updateUI();
+      return;
+    }
+
+    if (!bibs.length) {
+      setTranscriptUI(`Escuchado: "${transcript}" (sin dorsal detectado)`, false);
+      return;
+    }
+
+    const registeredList = [];
+    const ignoredUnknown = [];
+    const ignoredDup = [];
+
+    for (const spokenBib of bibs) {
+      const matched = findLocalRunnerByBib(spokenBib);
+
+      if (onlyKnownBibs && state.runners.length > 0 && !matched) {
+        ignoredUnknown.push(spokenBib);
+        continue;
+      }
+
+      const canonicalBib = matched ? matched.bib : spokenBib;
+      if (!deduper.shouldAccept(canonicalBib)) {
+        ignoredDup.push(canonicalBib);
+        continue;
+      }
+
+      const res = onRegisterBib({
+        bibOverride: canonicalBib,
+        skipFocus: true,
+        onAfterUpdate
+      });
+
+      if (res && res.ok) registeredList.push(res);
+    }
+
+    if (registeredList.length) {
+      const last = registeredList[registeredList.length - 1];
+      const lapSuffix = last.lapNumber ? ` · #${last.lapNumber}` : '';
+      const nameSuffix = last.runnerName ? ` · ${last.runnerName}` : '';
+      lastRegisteredText = `Último: #${last.bib}${lapSuffix} (${last.time})`;
+      setTranscriptUI(
+        `Registrado: ${registeredList.map(r => '#' + r.bib).join(', ')}${nameSuffix}`,
+        false
+      );
+      speakShortConfirmation(registeredList.map(r => r.bib).join(', '));
+    } else if (ignoredUnknown.length) {
+      playFeedback('error');
+      setTranscriptUI(
+        `Ignorado (no está en base): ${ignoredUnknown.map(b => '#' + b).join(', ')}`,
+        false
+      );
+    } else if (ignoredDup.length) {
+      setTranscriptUI(
+        `Repetido (<4s), omitido: ${ignoredDup.map(b => '#' + b).join(', ')}`,
+        false
+      );
+    }
+
+    updateUI();
+  }
+
+  function startRecognitionSession() {
+    if (!SpeechRecognitionApi || !isListening) return;
+
+    try {
+      recognition = new SpeechRecognitionApi();
+      recognition.lang = 'es-PA';
+      recognition.continuous = true;
+      recognition.interimResults = true;
+      recognition.maxAlternatives = 1;
+
+      recognition.onstart = () => {
+        consecutiveErrors = 0;
+        updateUI();
+      };
+
+      recognition.onresult = event => {
+        let interimText = '';
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          const res = event.results[i];
+          const text = (res[0] && res[0].transcript ? res[0].transcript : '').trim();
+          if (!text) continue;
+          if (res.isFinal) {
+            processFinalTranscript(text);
+          } else {
+            interimText += (interimText ? ' ' : '') + text;
+          }
+        }
+        if (interimText) {
+          setTranscriptUI(`Oyendo: "${interimText}…"`, true);
+        }
+      };
+
+      recognition.onerror = event => {
+        const err = event && event.error ? event.error : 'unknown';
+        if (err === 'not-allowed' || err === 'service-not-allowed') {
+          isListening = false;
+          releaseWakeLock();
+          updateUI();
+          setTranscriptUI('Permiso de micrófono denegado. Habilítalo en el navegador para usar dictado.', false);
+          showToast('Habilita el permiso del micrófono en tu navegador para dictar dorsales', true);
+          return;
+        }
+        if (err === 'audio-capture') {
+          isListening = false;
+          releaseWakeLock();
+          updateUI();
+          setTranscriptUI('No se detectó ningún micrófono disponible.', false);
+          showToast('No se encontró micrófono en este dispositivo', true);
+          return;
+        }
+        if (err !== 'no-speech' && err !== 'aborted') {
+          consecutiveErrors++;
+        }
+      };
+
+      recognition.onend = () => {
+        recognition = null;
+        if (!isListening) {
+          updateUI();
+          return;
+        }
+        if (consecutiveErrors >= 5) {
+          isListening = false;
+          releaseWakeLock();
+          updateUI();
+          showToast('El dictado por voz se detuvo por error de red/micrófono. Toca de nuevo para reanudar.', true);
+          return;
+        }
+        clearTimeout(restartTimer);
+        restartTimer = setTimeout(() => {
+          if (isListening) startRecognitionSession();
+        }, 200);
+      };
+
+      recognition.start();
+    } catch (err) {
+      isListening = false;
+      releaseWakeLock();
+      updateUI();
+      showToast('No se pudo iniciar el dictado por voz: ' + err.message, true);
+    }
+  }
+
+  function start() {
+    if (!SpeechRecognitionApi) {
+      showToast('Tu navegador no soporta dictado por voz. Usa Chrome, Edge o Safari.', true);
+      updateUI();
+      return;
+    }
+    if (isListening) return;
+    if (activeController && activeController !== controller) {
+      activeController.stop(true);
+    }
+    activeController = controller;
+    loadPrefs();
+    isListening = true;
+    consecutiveErrors = 0;
+    deduper.reset();
+    acquireWakeLock();
+    playFeedback('start');
+    setTranscriptUI('Escuchando… di números de dorsal (ej. "104", "218") o "tiempo".', true);
+    updateUI();
+    startRecognitionSession();
+  }
+
+  function stop(silent = false) {
+    clearTimeout(restartTimer);
+    const wasActive = isListening;
+    isListening = false;
+    if (activeController === controller) activeController = null;
+    releaseWakeLock();
+    if (recognition) {
+      try {
+        recognition.onend = null;
+        recognition.stop();
+      } catch (_) {}
+      recognition = null;
+    }
+    updateUI();
+    if (wasActive && !silent) {
+      setTranscriptUI('Dictado detenido. Toca "Dictado por voz" para reanudar.', false);
+    }
+  }
+
+  function toggle() {
+    if (isListening) {
+      stop(false);
+      showToast('Dictado por voz desactivado');
+    } else {
+      start();
+    }
+  }
+
+  function bind() {
+    loadPrefs();
+    const btn = document.getElementById(ids.toggleBtn);
+    const onlyChk = document.getElementById(ids.onlyKnownChk);
+    const ttsChk = document.getElementById(ids.ttsChk);
+
+    if (btn) btn.addEventListener('click', toggle);
+    if (onlyChk) {
+      onlyChk.checked = onlyKnownBibs;
+      onlyChk.addEventListener('change', e => {
+        onlyKnownBibs = !!e.target.checked;
+        savePrefs();
       });
     }
-  } catch (_) {}
-}
-
-function releaseVoiceWakeLock() {
-  if (!wakeLockSentinel) return;
-  try {
-    wakeLockSentinel.release();
-  } catch (_) {}
-  wakeLockSentinel = null;
-}
-
-function speakShortConfirmation(text) {
-  if (!ttsEnabled || !state.soundEnabled) return;
-  if (typeof window === 'undefined' || !window.speechSynthesis) return;
-  try {
-    window.speechSynthesis.cancel();
-    const utter = new SpeechSynthesisUtterance(String(text));
-    utter.lang = 'es-PA';
-    utter.rate = 1.18;
-    utter.volume = 0.9;
-    window.speechSynthesis.speak(utter);
-  } catch (_) {}
-}
-
-function setTranscriptUI(text, isInterim = false) {
-  const el = document.getElementById('voice-transcript');
-  if (!el) return;
-  el.textContent = text;
-  el.classList.toggle('interim', !!isInterim);
-}
-
-function updateVoicePanelUI() {
-  const btn = document.getElementById('btn-voice-toggle');
-  const box = document.getElementById('voice-status-box');
-  const dot = document.getElementById('voice-live-dot');
-  const stateLbl = document.getElementById('voice-state-label');
-  const lastEl = document.getElementById('voice-last-badge');
-  const onlyChk = document.getElementById('chk-voice-only-known');
-  const ttsChk = document.getElementById('chk-voice-tts');
-
-  if (onlyChk) onlyChk.checked = onlyKnownBibs;
-  if (ttsChk) ttsChk.checked = ttsEnabled;
-
-  if (btn) {
-    btn.classList.toggle('btn-accent', isListening);
-    btn.classList.toggle('voice-active', isListening);
-    const labelSpan = btn.querySelector('.voice-btn-label');
-    if (labelSpan) {
-      labelSpan.textContent = isListening ? 'Detener dictado' : 'Dictado por voz';
+    if (ttsChk) {
+      ttsChk.checked = ttsEnabled;
+      ttsChk.addEventListener('change', e => {
+        ttsEnabled = !!e.target.checked;
+        savePrefs();
+      });
     }
-  }
-
-  if (box) {
-    box.classList.toggle('listening', isListening);
-  }
-  if (dot) {
-    dot.classList.toggle('live', isListening);
-  }
-  if (stateLbl) {
-    if (!SpeechRecognitionApi) {
-      stateLbl.textContent = 'No disponible en este navegador (usa Chrome, Edge o Safari)';
-    } else {
-      stateLbl.textContent = isListening
-        ? 'Escuchando en vivo · dicta dorsales en voz alta'
-        : 'Dictado manos libres inactivo';
-    }
-  }
-  if (lastEl) {
-    if (lastRegisteredText) {
-      lastEl.textContent = lastRegisteredText;
-      lastEl.style.display = 'inline-flex';
-    } else {
-      lastEl.style.display = 'none';
-    }
-  }
-}
-
-function processFinalTranscript(transcript) {
-  const { bibs, command } = parseVoiceTranscript(transcript);
-
-  if (command === 'stop') {
-    stopVoiceDictation(false);
-    showToast('Dictado por voz detenido por comando');
-    return;
-  }
-
-  if (command === 'capture') {
-    captureBlankTimestamp({ onAfterUpdate: onUpdateCallback });
-    lastRegisteredText = 'Tiempo capturado sin dorsal';
-    setTranscriptUI(`"${transcript}" → Tiempo capturado sin dorsal`, false);
-    speakShortConfirmation('Tiempo');
-    updateVoicePanelUI();
-    return;
-  }
-
-  if (!bibs.length) {
-    setTranscriptUI(`Escuchado: "${transcript}" (sin dorsal detectado)`, false);
-    return;
-  }
-
-  const registeredList = [];
-  const ignoredUnknown = [];
-  const ignoredDup = [];
-
-  for (const spokenBib of bibs) {
-    const matched = findLocalRunnerByBib(spokenBib);
-
-    if (onlyKnownBibs && state.runners.length > 0 && !matched) {
-      ignoredUnknown.push(spokenBib);
-      continue;
-    }
-
-    const canonicalBib = matched ? matched.bib : spokenBib;
-    if (!deduper.shouldAccept(canonicalBib)) {
-      ignoredDup.push(canonicalBib);
-      continue;
-    }
-
-    const res = quickRegisterArrival({
-      bibOverride: canonicalBib,
-      skipFocus: true,
-      onAfterUpdate: onUpdateCallback
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && isListening) {
+        acquireWakeLock();
+      }
     });
-
-    if (res && res.ok) {
-      registeredList.push(res);
-    }
+    updateUI();
   }
 
-  if (registeredList.length) {
-    const last = registeredList[registeredList.length - 1];
-    const lapSuffix = last.lapNumber ? ` · V${last.lapNumber}` : '';
-    const nameSuffix = last.runnerName ? ` · ${last.runnerName}` : '';
-    lastRegisteredText = `Último: #${last.bib}${lapSuffix} (${last.time})`;
-    setTranscriptUI(
-      `Registrado: ${registeredList.map(r => '#' + r.bib).join(', ')}${nameSuffix}`,
-      false
-    );
-    speakShortConfirmation(registeredList.map(r => r.bib).join(', '));
-  } else if (ignoredUnknown.length) {
-    playFeedback('error');
-    setTranscriptUI(
-      `Ignorado (no está en base): ${ignoredUnknown.map(b => '#' + b).join(', ')}`,
-      false
-    );
-  } else if (ignoredDup.length) {
-    setTranscriptUI(
-      `Repetido (<4s), omitido: ${ignoredDup.map(b => '#' + b).join(', ')}`,
-      false
-    );
-  }
-
-  updateVoicePanelUI();
+  const controller = {
+    bind,
+    start,
+    stop,
+    toggle,
+    isActive: () => isListening
+  };
+  return controller;
 }
 
-function startRecognitionSession() {
-  if (!SpeechRecognitionApi || !isListening) return;
+let arrivalVoice = null;
+let checkpointVoice = null;
 
-  try {
-    recognition = new SpeechRecognitionApi();
-    recognition.lang = 'es-PA';
-    recognition.continuous = true;
-    recognition.interimResults = true;
-    recognition.maxAlternatives = 1;
+export function initVoiceDictation({ onAfterUpdate } = {}) {
+  arrivalVoice = createVoiceController({
+    ids: {
+      toggleBtn: 'btn-voice-toggle',
+      statusBox: 'voice-status-box',
+      liveDot: 'voice-live-dot',
+      stateLabel: 'voice-state-label',
+      lastBadge: 'voice-last-badge',
+      transcript: 'voice-transcript',
+      onlyKnownChk: 'chk-voice-only-known',
+      ttsChk: 'chk-voice-tts'
+    },
+    onRegisterBib: quickRegisterArrival,
+    onCaptureBlank: captureBlankTimestamp,
+    onAfterUpdate
+  });
+  arrivalVoice.bind();
+}
 
-    recognition.onstart = () => {
-      consecutiveErrors = 0;
-      updateVoicePanelUI();
-    };
-
-    recognition.onresult = event => {
-      let interimText = '';
-      for (let i = event.resultIndex; i < event.results.length; i++) {
-        const res = event.results[i];
-        const text = (res[0] && res[0].transcript ? res[0].transcript : '').trim();
-        if (!text) continue;
-        if (res.isFinal) {
-          processFinalTranscript(text);
-        } else {
-          interimText += (interimText ? ' ' : '') + text;
-        }
-      }
-      if (interimText) {
-        setTranscriptUI(`Oyendo: "${interimText}…"`, true);
-      }
-    };
-
-    recognition.onerror = event => {
-      const err = event && event.error ? event.error : 'unknown';
-      if (err === 'not-allowed' || err === 'service-not-allowed') {
-        isListening = false;
-        releaseVoiceWakeLock();
-        updateVoicePanelUI();
-        setTranscriptUI('Permiso de micrófono denegado. Habilítalo en el navegador para usar dictado.', false);
-        showToast('Habilita el permiso del micrófono en tu navegador para dictar dorsales', true);
-        return;
-      }
-      if (err === 'audio-capture') {
-        isListening = false;
-        releaseVoiceWakeLock();
-        updateVoicePanelUI();
-        setTranscriptUI('No se detectó ningún micrófono disponible.', false);
-        showToast('No se encontró micrófono en este dispositivo', true);
-        return;
-      }
-      if (err !== 'no-speech' && err !== 'aborted') {
-        consecutiveErrors++;
-      }
-    };
-
-    recognition.onend = () => {
-      recognition = null;
-      if (!isListening) {
-        updateVoicePanelUI();
-        return;
-      }
-      if (consecutiveErrors >= 5) {
-        isListening = false;
-        releaseVoiceWakeLock();
-        updateVoicePanelUI();
-        showToast('El dictado por voz se detuvo por error de red/micrófono. Toca de nuevo para reanudar.', true);
-        return;
-      }
-      clearTimeout(restartTimer);
-      restartTimer = setTimeout(() => {
-        if (isListening) startRecognitionSession();
-      }, 200);
-    };
-
-    recognition.start();
-  } catch (err) {
-    isListening = false;
-    releaseVoiceWakeLock();
-    updateVoicePanelUI();
-    showToast('No se pudo iniciar el dictado por voz: ' + err.message, true);
-  }
+export function initCheckpointVoiceDictation({ onAfterUpdate } = {}) {
+  checkpointVoice = createVoiceController({
+    ids: {
+      toggleBtn: 'btn-cp-voice-toggle',
+      statusBox: 'cp-voice-status-box',
+      liveDot: 'cp-voice-live-dot',
+      stateLabel: 'cp-voice-state-label',
+      lastBadge: 'cp-voice-last-badge',
+      transcript: 'cp-voice-transcript',
+      onlyKnownChk: 'chk-cp-voice-only-known',
+      ttsChk: 'chk-cp-voice-tts'
+    },
+    onRegisterBib: quickRegisterCheckpoint,
+    onCaptureBlank: captureBlankCheckpointTimestamp,
+    onAfterUpdate
+  });
+  checkpointVoice.bind();
 }
 
 export function isVoiceDictationActive() {
-  return isListening;
-}
-
-export function startVoiceDictation() {
-  if (!SpeechRecognitionApi) {
-    showToast('Tu navegador no soporta dictado por voz. Usa Chrome, Edge o Safari.', true);
-    updateVoicePanelUI();
-    return;
-  }
-  if (isListening) return;
-
-  isListening = true;
-  consecutiveErrors = 0;
-  deduper.reset();
-  acquireVoiceWakeLock();
-  playFeedback('start');
-  setTranscriptUI('Escuchando… di números de dorsal (ej. "104", "218") o "tiempo".', true);
-  updateVoicePanelUI();
-  startRecognitionSession();
+  return !!((arrivalVoice && arrivalVoice.isActive()) || (checkpointVoice && checkpointVoice.isActive()));
 }
 
 export function stopVoiceDictation(silent = false) {
-  clearTimeout(restartTimer);
-  const wasActive = isListening;
-  isListening = false;
-  releaseVoiceWakeLock();
-  if (recognition) {
-    try {
-      recognition.onend = null;
-      recognition.stop();
-    } catch (_) {}
-    recognition = null;
-  }
-  updateVoicePanelUI();
-  if (wasActive && !silent) {
-    setTranscriptUI('Dictado detenido. Toca "Dictado por voz" para reanudar.', false);
-  }
-}
-
-export function toggleVoiceDictation() {
-  if (isListening) {
-    stopVoiceDictation(false);
-    showToast('Dictado por voz desactivado');
-  } else {
-    startVoiceDictation();
-  }
-}
-
-export function initVoiceDictation({ onAfterUpdate } = {}) {
-  onUpdateCallback = onAfterUpdate || null;
-  loadVoicePrefs();
-
-  const btn = document.getElementById('btn-voice-toggle');
-  const onlyChk = document.getElementById('chk-voice-only-known');
-  const ttsChk = document.getElementById('chk-voice-tts');
-
-  if (btn) {
-    btn.addEventListener('click', () => toggleVoiceDictation());
-  }
-  if (onlyChk) {
-    onlyChk.checked = onlyKnownBibs;
-    onlyChk.addEventListener('change', e => {
-      onlyKnownBibs = !!e.target.checked;
-      saveVoicePrefs();
-    });
-  }
-  if (ttsChk) {
-    ttsChk.checked = ttsEnabled;
-    ttsChk.addEventListener('change', e => {
-      ttsEnabled = !!e.target.checked;
-      saveVoicePrefs();
-    });
-  }
-
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && isListening) {
-      acquireVoiceWakeLock();
-    }
-  });
-
-  updateVoicePanelUI();
+  if (arrivalVoice) arrivalVoice.stop(silent);
+  if (checkpointVoice) checkpointVoice.stop(silent);
 }

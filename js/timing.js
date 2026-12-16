@@ -167,6 +167,40 @@ export function getElapsedMs(runner, heatStartTimes) {
   return diff + Math.round(penSec * 1000);
 }
 
+export function getCheckpointElapsedMs(runner, heatStartTimes) {
+  if (!runner) return null;
+  const cpTime =
+    Array.isArray(runner.checkpoint_laps) && runner.checkpoint_laps.length
+      ? runner.checkpoint_laps[runner.checkpoint_laps.length - 1].time
+      : runner.checkpoint_time;
+  if (!cpTime) return null;
+
+  const heatStart = findHeatStart(runner.item, heatStartTimes);
+  if (!heatStart) return null;
+
+  const cpMs = timeStrToMs(cpTime);
+  const startMs = timeStrToMs(heatStart);
+  if (cpMs === null || startMs === null) return null;
+
+  let diff = cpMs - startMs;
+  if (diff < 0) {
+    if (startMs >= 18 * 3600 * 1000 && cpMs <= 6 * 3600 * 1000) {
+      diff += 24 * 3600 * 1000;
+    } else {
+      return diff;
+    }
+  }
+  return diff;
+}
+
+export function getCheckpointVerificationStatus(runner) {
+  if (!runner) return 'pending';
+  const hasCp = !!(runner.checkpoint_time || (Array.isArray(runner.checkpoint_laps) && runner.checkpoint_laps.length));
+  if (hasCp) return 'verified';
+  const hasFinish = !!(runner.arrival_time || runner.net_time || (Array.isArray(runner.laps) && runner.laps.length));
+  return hasFinish ? 'missing_cp' : 'pending';
+}
+
 export function getElapsedSeconds(runner, heatStartTimes) {
   const ms = getElapsedMs(runner, heatStartTimes);
   return ms === null ? null : ms / 1000;

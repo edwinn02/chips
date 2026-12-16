@@ -1,6 +1,6 @@
 import { state } from './state.js';
 import { fullName, fmtRaceDate, normalizeGender } from './utils.js';
-import { getElapsedMs, getRunnerLapSplits, msToClock, computeResults } from './timing.js';
+import { getElapsedMs, getCheckpointElapsedMs, getRunnerLapSplits, msToClock, computeResults } from './timing.js';
 import { showToast } from './ui/toast.js';
 
 function safeSheetName(raw, usedNames) {
@@ -19,7 +19,7 @@ function safeSheetName(raw, usedNames) {
   return candidate;
 }
 
-function buildResultRow(entry, idx, heatStartTimes, maxLaps = 0) {
+function buildResultRow(entry, idx, heatStartTimes, maxLaps = 0, includeCheckpoint = false) {
   const heatStart = (heatStartTimes || {})[entry.r.item] || '';
   const row = {
     'Pos.': idx + 1,
@@ -33,6 +33,12 @@ function buildResultRow(entry, idx, heatStartTimes, maxLaps = 0) {
     'Hora Salida': heatStart,
     'Hora Llegada': entry.r.arrival_time || ''
   };
+  if (includeCheckpoint) {
+    const cpMs = getCheckpointElapsedMs(entry.r, heatStartTimes);
+    row['Verificación PC'] = entry.r.checkpoint_time ? 'Verificado' : 'Sin PC';
+    row['Hora Punto Control'] = entry.r.checkpoint_time || '';
+    row['Parcial Punto Control'] = cpMs !== null && cpMs >= 0 ? msToClock(cpMs, true) : '';
+  }
   if (maxLaps > 1 || state.raceConfig.lapsEnabled) {
     row['Vueltas'] = entry.lapsCount || 0;
     const splits = getRunnerLapSplits(entry.r, heatStartTimes);
@@ -138,12 +144,13 @@ export function exportResultsToExcel() {
   }
 
   const maxLaps = allWithTime.reduce((m, e) => Math.max(m, e.lapsCount || 0), 0);
+  const hasCp = state.runners.some(r => !!r.checkpoint_time);
   const workbook = window.XLSX.utils.book_new();
   const usedNames = new Set();
 
   // 1. Hoja con la vista/filtro actual
   const viewList = filteredWithTime.length ? filteredWithTime : allWithTime;
-  const viewRows = viewList.map((e, i) => buildResultRow(e, i, heatTimes, maxLaps));
+  const viewRows = viewList.map((e, i) => buildResultRow(e, i, heatTimes, maxLaps, hasCp));
   window.XLSX.utils.book_append_sheet(
     workbook,
     window.XLSX.utils.json_to_sheet(viewRows),
@@ -158,14 +165,14 @@ export function exportResultsToExcel() {
   if (maleAll.length) {
     window.XLSX.utils.book_append_sheet(
       workbook,
-      window.XLSX.utils.json_to_sheet(maleAll.map((e, i) => buildResultRow(e, i, heatTimes, maxLaps))),
+      window.XLSX.utils.json_to_sheet(maleAll.map((e, i) => buildResultRow(e, i, heatTimes, maxLaps, hasCp))),
       safeSheetName('Absoluto_M', usedNames)
     );
   }
   if (femaleAll.length) {
     window.XLSX.utils.book_append_sheet(
       workbook,
-      window.XLSX.utils.json_to_sheet(femaleAll.map((e, i) => buildResultRow(e, i, heatTimes, maxLaps))),
+      window.XLSX.utils.json_to_sheet(femaleAll.map((e, i) => buildResultRow(e, i, heatTimes, maxLaps, hasCp))),
       safeSheetName('Absoluto_F', usedNames)
     );
   }
@@ -181,7 +188,7 @@ export function exportResultsToExcel() {
     if (!catEntries.length) continue;
     window.XLSX.utils.book_append_sheet(
       workbook,
-      window.XLSX.utils.json_to_sheet(catEntries.map((e, i) => buildResultRow(e, i, heatTimes, maxLaps))),
+      window.XLSX.utils.json_to_sheet(catEntries.map((e, i) => buildResultRow(e, i, heatTimes, maxLaps, hasCp))),
       safeSheetName(`Cat_${cat}`, usedNames)
     );
   }
@@ -444,4 +451,71 @@ export function exportEventPdf() {
 
   doc.save('Reporte_Evento_' + new Date().toISOString().slice(0, 10) + '.pdf');
   showToast('PDF del evento descargado');
+}
+
+export function exportCheckpointToExcel() {
+  if (!window.XLSX) {
+    showToast('No se pudo cargar la librería de Excel. Verifica tu conexión a internet.', true);
+    return;
+  }
+
+  const passed = state.runners.filter(r => !!r.checkpoint_time);
+  passed.sort((a, b) =>
+    (a.checkpoint_timestamp || a.checkpoint_time || '').localeCompare(
+      b.checkpoint_timestamp || b.checkpoint_time || ''
+    )
+  );
+
+  const missingCp = state.runners.filter(r => !r.checkpoint_time && !!(r.arrival_time || r.net_time));
+
+  if (!passed.length && !missingCp.length) {
+    showToast('No hay pasos registrados en el Punto de Control para exportar', true);
+    return;
+  }
+
+  const heatTimes = state.raceConfig.heatStartTimes || {};
+  const cpLabel = state.raceConfig.checkpointName || 'Punto de Control';
+  const workbook = window.XLSX.utils.book_new();
+
+  if (passed.length) {
+    const rows = passed.map((r, idx) => {
+      const cpMs = getCheckpointElapsedMs(r, heatTimes);
+      const totalMs = getElapsedMs(r, heatTimes);
+      const passes = Array.isArray(r.checkpoint_laps) && r.checkpoint_laps.length
+        ? r.checkpoint_laps.map(x => x.time).join(' | ')
+        : r.checkpoint_time;
+      return {
+        '#': idx + 1,
+        'Dorsal': r.bib,
+        'Nombre': fullName(r) || '(sin nombre)',
+        'Heat': r.item || '',
+        'Categoría': r.age_group || '',
+        'Género': r.gender || '',
+        'Punto Control': cpLabel,
+        'Hora Paso PC': r.checkpoint_time || '',
+        'Parcial PC': cpMs !== null && cpMs >= 0 ? msToClock(cpMs, true) : '—',
+        'Pasos Registrados': passes,
+        'Llegó a Meta': r.arrival_time || r.net_time ? 'Sí' : 'En ruta',
+        'Tiempo Total Meta': totalMs !== null && totalMs >= 0 ? msToClock(totalMs, true) : '—'
+      };
+    });
+    window.XLSX.utils.book_append_sheet(workbook, window.XLSX.utils.json_to_sheet(rows), 'Verificados_PC');
+  }
+
+  if (missingCp.length) {
+    const alertRows = missingCp.map((r, idx) => ({
+      '#': idx + 1,
+      'Dorsal': r.bib,
+      'Nombre': fullName(r) || '(sin nombre)',
+      'Heat': r.item || '',
+      'Categoría': r.age_group || '',
+      'Hora Llegada Meta': r.arrival_time || r.net_time || '',
+      'Alerta': 'Llegó a meta sin registro en Punto de Control'
+    }));
+    window.XLSX.utils.book_append_sheet(workbook, window.XLSX.utils.json_to_sheet(alertRows), 'Alerta_Sin_PC');
+  }
+
+  const raceTitle = (state.raceConfig.raceName || 'Carrera').replace(/[^a-zA-Z0-9_-]/g, '_');
+  window.XLSX.writeFile(workbook, `Punto_Control_${raceTitle}_${new Date().toISOString().slice(0, 10)}.xlsx`);
+  showToast(`Excel de Punto de Control exportado (${passed.length} verificados)`);
 }

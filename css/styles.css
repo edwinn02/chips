@@ -652,6 +652,10 @@ select.btn {
   overflow: hidden;
 }
 
+.kpi-strip.kpi-strip-4 {
+  grid-template-columns: repeat(4, 1fr);
+}
+
 .kpi-cell {
   padding: 18px 20px;
   border-right: 1px solid var(--border);
@@ -2304,6 +2308,19 @@ input[type=file].file-input-visible {
   .dash-grid {
     grid-template-columns: 1fr;
   }
+
+  .kpi-strip.kpi-strip-4 {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .kpi-strip.kpi-strip-4 .kpi-cell:nth-child(2) {
+    border-right: none;
+  }
+
+  .kpi-strip.kpi-strip-4 .kpi-cell:nth-child(1),
+  .kpi-strip.kpi-strip-4 .kpi-cell:nth-child(2) {
+    border-bottom: 1px solid var(--border);
+  }
 }
 
 @media (max-width: 640px) {
@@ -2339,7 +2356,8 @@ input[type=file].file-input-visible {
     font-size: 19px;
   }
 
-  .kpi-strip {
+  .kpi-strip,
+  .kpi-strip.kpi-strip-4 {
     grid-template-columns: 1fr;
   }
 

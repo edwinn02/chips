@@ -213,7 +213,10 @@ export async function syncFromSheet(showLoadingState = false, forceFull = false)
         arrival_timestamp: pending.arrival_timestamp !== undefined ? pending.arrival_timestamp : sr.arrival_timestamp,
         net_time: pending.net_time !== undefined ? pending.net_time : sr.net_time,
         penalty_sec: pending.penalty_sec !== undefined ? pending.penalty_sec : sr.penalty_sec,
-        laps: pending.laps !== undefined ? pending.laps : sr.laps
+        laps: pending.laps !== undefined ? pending.laps : sr.laps,
+        checkpoint_time: pending.checkpoint_time !== undefined ? pending.checkpoint_time : sr.checkpoint_time,
+        checkpoint_timestamp: pending.checkpoint_timestamp !== undefined ? pending.checkpoint_timestamp : sr.checkpoint_timestamp,
+        checkpoint_laps: pending.checkpoint_laps !== undefined ? pending.checkpoint_laps : sr.checkpoint_laps
       };
     });
 
@@ -229,10 +232,14 @@ export async function syncFromSheet(showLoadingState = false, forceFull = false)
       raceDate: incomingConfig.raceDate || '',
       heatStartTimes: sanitizedHeats,
       lapsEnabled: incomingConfig.lapsEnabled !== undefined ? !!incomingConfig.lapsEnabled : !!state.raceConfig.lapsEnabled,
+      checkpointName: incomingConfig.checkpointName || state.raceConfig.checkpointName || 'Punto de Control',
       eventStats: incomingConfig.eventStats || null
     };
 
     state.arrivalLog = (data.arrivalLog || []).map(e => ({ ...e, time: sanitizeTime(e.time) }));
+    if (Array.isArray(data.checkpointLog)) {
+      state.checkpointLog = data.checkpointLog.map(e => ({ ...e, time: sanitizeTime(e.time) }));
+    }
 
     persistRunnersAndConfig();
     const nowIso = new Date().toISOString();
@@ -252,7 +259,8 @@ export async function syncFromSheet(showLoadingState = false, forceFull = false)
 
 function applyQuickLogResult(entry, result) {
   if (!entry || !entry.entryId || !result) return;
-  const logItem = state.arrivalLog.find(x => x.id === entry.entryId);
+  const targetLog = entry.action === 'quickCheckpoint' ? state.checkpointLog : state.arrivalLog;
+  const logItem = targetLog.find(x => x.id === entry.entryId);
   if (!logItem) return;
   logItem.pending = false;
   if (result.id) logItem.serverId = result.id;

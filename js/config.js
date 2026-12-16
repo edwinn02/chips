@@ -1,6 +1,7 @@
 export const GAS_URL_KEY = 'chip_gas_url_v1';
 export const LAST_SYNC_KEY = 'chip_last_sync_v1';
 export const TIMING_MODULE_KEY = 'chip_timing_enabled_v1';
+export const CHECKPOINT_MODULE_KEY = 'chip_checkpoint_enabled_v1';
 export const DEVICE_ID_KEY = 'chip_device_id_v1';
 export const RUNNERS_CACHE_KEY = 'chip_runners_cache_v2';
 export const CONFIG_CACHE_KEY = 'chip_config_cache_v2';

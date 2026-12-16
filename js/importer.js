@@ -111,6 +111,9 @@ export function handleFile(file, { onAfterImport } = {}) {
             net_time: prev.net_time || '',
             penalty_sec: Number(prev.penalty_sec || 0),
             laps: Array.isArray(prev.laps) ? prev.laps : [],
+            checkpoint_time: prev.checkpoint_time || '',
+            checkpoint_timestamp: prev.checkpoint_timestamp || '',
+            checkpoint_laps: Array.isArray(prev.checkpoint_laps) ? prev.checkpoint_laps : [],
             version: Number(prev.version || 0) + (participantChanged ? 1 : 0)
           };
         }

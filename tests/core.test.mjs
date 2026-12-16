@@ -20,6 +20,8 @@ import {
   panamaParts,
   getElapsedMs,
   getElapsedSeconds,
+  getCheckpointElapsedMs,
+  getCheckpointVerificationStatus,
   getRunnerLapSplits,
   computeResults
 } from '../js/timing.js';
@@ -359,4 +361,22 @@ test('parseVoiceTranscript interpreta dorsales hablados en español, dígitos, c
   assert.equal(dedup.shouldAccept('0104', 3000), false);
   assert.equal(dedup.shouldAccept('218', 3000), true);
   assert.equal(dedup.shouldAccept('104', 5500), true);
+});
+
+test('Punto de Control calcula tiempo parcial y detecta corredores que llegaron sin PC', () => {
+  const heatStartTimes = { '5K': '07:00:00.00', 'NOCTURNA': '23:50:00.00' };
+  const verified = { bib: '10', item: '5K', checkpoint_time: '07:12:30.25', arrival_time: '07:25:00.00' };
+  const missingCp = { bib: '11', item: '5K', checkpoint_time: '', arrival_time: '07:22:00.00' };
+  const pending = { bib: '12', item: '5K', checkpoint_time: '', arrival_time: '' };
+  const midnight = { bib: '13', item: 'NOCTURNA', checkpoint_time: '00:05:00.00', arrival_time: '' };
+
+  assert.equal(getCheckpointVerificationStatus(verified), 'verified');
+  assert.equal(getCheckpointVerificationStatus(missingCp), 'missing_cp');
+  assert.equal(getCheckpointVerificationStatus(pending), 'pending');
+  assert.equal(getCheckpointVerificationStatus(midnight), 'verified');
+
+  assert.equal(getCheckpointElapsedMs(verified, heatStartTimes), 750250);
+  assert.equal(msToClock(getCheckpointElapsedMs(verified, heatStartTimes), true), '00:12:30.25');
+  assert.equal(getCheckpointElapsedMs(missingCp, heatStartTimes), null);
+  assert.equal(getCheckpointElapsedMs(midnight, heatStartTimes), 900000);
 });

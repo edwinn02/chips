@@ -1,6 +1,6 @@
 import { state } from '../state.js';
 import { escapeHtml, fullName } from '../utils.js';
-import { computeResults, getRunnerLapSplits, msToClock } from '../timing.js';
+import { computeResults, getRunnerLapSplits, getCheckpointElapsedMs, msToClock } from '../timing.js';
 import { getUniqueHeats } from './configView.js';
 
 export function getUniqueCategories() {
@@ -90,6 +90,8 @@ export function renderResults() {
     wrap.innerHTML = `<div class="empty-state"><div class="display">Aún no hay tiempos calculados</div><p>Inicia la salida del heat y registra llegadas para ver posiciones al instante.</p></div>`;
   } else {
     const heatTimes = state.raceConfig.heatStartTimes || {};
+    const hasCheckpointData = state.runners.some(r => !!r.checkpoint_time);
+    const cpLabel = escapeHtml(state.raceConfig.checkpointName || 'Punto Control');
     const maxLaps = hasMultiLaps
       ? filteredWithTime.reduce((m, e) => Math.max(m, e.lapsCount || 0), 0)
       : 0;
@@ -101,7 +103,7 @@ export function renderResults() {
       <div class="table-scroll">
         <table class="results-table">
           <thead><tr>
-            <th>Pos.</th><th>Dorsal</th><th>Nombre</th><th>Heat</th><th>Categoría</th><th>Género</th>${hasMultiLaps ? '<th>Vueltas</th>' : ''}${lapHeaders}<th>${hasMultiLaps ? 'Tiempo Total' : 'Tiempo'}</th>
+            <th>Pos.</th><th>Dorsal</th><th>Nombre</th><th>Heat</th><th>Categoría</th><th>Género</th>${hasCheckpointData ? `<th>${cpLabel}</th>` : ''}${hasMultiLaps ? '<th>Vueltas</th>' : ''}${lapHeaders}<th>${hasMultiLaps ? 'Tiempo Total' : 'Tiempo'}</th>
           </tr></thead>
           <tbody>
             ${filteredWithTime
@@ -114,6 +116,18 @@ export function renderResults() {
                 const penSec = Math.max(0, Number(entry.r.penalty_sec || 0) || 0);
                 const penTag = penSec > 0
                   ? ` <span class="sw-pen-tag">+${penSec}s</span>`
+                  : '';
+                const cpCell = hasCheckpointData
+                  ? (() => {
+                      if (!entry.r.checkpoint_time) {
+                        return `<td><span class="status-badge status-no_retirado">Sin PC</span></td>`;
+                      }
+                      const cpMs = getCheckpointElapsedMs(entry.r, heatTimes);
+                      const cpVal = cpMs !== null && cpMs >= 0
+                        ? msToClock(cpMs, true)
+                        : escapeHtml(entry.r.checkpoint_time);
+                      return `<td class="mono" style="color:var(--green); font-weight:500;">${cpVal}</td>`;
+                    })()
                   : '';
                 const splits = maxLaps > 0 ? getRunnerLapSplits(entry.r, heatTimes) : [];
                 const lapCells = maxLaps > 0
@@ -134,6 +148,7 @@ export function renderResults() {
                     <td class="mono">${escapeHtml(entry.r.item || '—')}</td>
                     <td>${escapeHtml(entry.r.age_group || '—')}</td>
                     <td>${escapeHtml(entry.r.gender || '—')}</td>
+                    ${cpCell}
                     ${hasMultiLaps ? `<td class="mono" style="font-weight:700;">${entry.lapsCount}</td>` : ''}
                     ${lapCells}
                     <td class="time">${msToClock(entry.elapsedMs, true)}${penTag}</td>

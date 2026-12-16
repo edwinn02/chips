@@ -4,6 +4,7 @@ import {
   persistOfflineQueue,
   persistGasUrl,
   persistTimingEnabled,
+  persistCheckpointEnabled,
   persistSoundEnabled,
   persistLogo,
   persistDataRev
@@ -17,7 +18,7 @@ import {
   startPolling
 } from './api.js';
 import { handleFile } from './importer.js';
-import { exportArrivalsToExcel, exportResultsToExcel, exportPodiumPdf, exportEventPdf } from './exports.js';
+import { exportArrivalsToExcel, exportResultsToExcel, exportPodiumPdf, exportEventPdf, exportCheckpointToExcel } from './exports.js';
 import {
   showToast,
   setSyncStatus,
@@ -92,9 +93,24 @@ import {
 } from './ui/races.js';
 import {
   initVoiceDictation,
+  initCheckpointVoiceDictation,
   stopVoiceDictation,
   isVoiceDictationActive
 } from './ui/voiceDictation.js';
+import {
+  renderCheckpointList,
+  renderCheckpointQuickLog,
+  saveCheckpointName,
+  registerCheckpointNow,
+  addCheckpointPassNow,
+  addCheckpointPassManual,
+  removeCheckpointPassAt,
+  toggleCheckpointEdit,
+  saveCheckpointManual,
+  clearCheckpoint,
+  captureBlankCheckpointTimestamp,
+  quickRegisterCheckpoint
+} from './ui/checkpoint.js';
 
 function renderActiveView() {
   renderRaceSelector();
@@ -107,6 +123,10 @@ function renderActiveView() {
       break;
     case 'cronometro':
       renderStopwatchView();
+      break;
+    case 'checkpoint':
+      renderCheckpointQuickLog();
+      renderCheckpointList();
       break;
     case 'llegadas':
       renderLiveHeatsPanel();
@@ -131,6 +151,8 @@ function renderAllViews() {
   renderLiveHeatsPanel();
   renderArrivalList();
   renderQuickLog();
+  renderCheckpointQuickLog();
+  renderCheckpointList();
   populateResultsCategorySelect();
   renderResults();
 }
@@ -148,6 +170,10 @@ const VIEW_META = {
     title: 'Cronómetro por rondas',
     sub: 'Captura de precisión por pasadas, penalidades y clasificación'
   },
+  checkpoint: {
+    title: 'Punto de Control',
+    sub: 'Verificación de paso en ruta, captura rápida y dictado por voz'
+  },
   llegadas: {
     title: 'Control de llegadas',
     sub: 'Salidas por heat, captura rápida y registro de vueltas'
@@ -163,7 +189,7 @@ const VIEW_META = {
 };
 
 function switchView(view) {
-  if (view !== 'llegadas' && isVoiceDictationActive()) {
+  if (isVoiceDictationActive()) {
     stopVoiceDictation(true);
     showToast('Dictado por voz pausado al cambiar de vista');
   }
@@ -198,6 +224,21 @@ function updateTimingModuleUI() {
   }
 }
 
+function updateCheckpointModuleUI() {
+  const showVal = state.isCheckpointEnabled ? '' : 'none';
+  const navBtn = document.getElementById('nav-checkpoint');
+  if (navBtn) navBtn.style.display = showVal;
+  document.querySelectorAll('.mobile-nav-checkpoint').forEach(btn => {
+    btn.style.display = showVal;
+  });
+  const chk = document.getElementById('toggle-checkpoint');
+  if (chk) chk.checked = state.isCheckpointEnabled;
+
+  if (!state.isCheckpointEnabled && state.activeView === 'checkpoint') {
+    switchView('dashboard');
+  }
+}
+
 function updateSoundButtonUI() {
   const btn = document.getElementById('btn-toggle-sound');
   if (!btn) return;
@@ -210,9 +251,12 @@ function toggleTvMode() {
 
 function startLiveClock() {
   const el = document.getElementById('live-clock');
-  if (!el) return;
+  const cpEl = document.getElementById('cp-live-clock');
+  if (!el && !cpEl) return;
   const tickClock = () => {
-    el.textContent = nowTimeStr(state.serverClockOffsetMs, false);
+    const t = nowTimeStr(state.serverClockOffsetMs, false);
+    if (el) el.textContent = t;
+    if (cpEl) cpEl.textContent = t;
     updateClockStatus();
   };
   tickClock();
@@ -301,7 +345,51 @@ function initEventDelegation() {
   document.getElementById('quick-log-list').addEventListener('click', e => {
     const btn = e.target.closest('button[data-action="open-quick-modal"]');
     if (!btn) return;
-    openQuickEntryModal(btn.dataset.entryId);
+    openQuickEntryModal(btn.dataset.entryId, 'arrival');
+  });
+
+  // Acciones en historial rápido del Punto de Control
+  document.getElementById('cp-quick-log-list').addEventListener('click', e => {
+    const btn = e.target.closest('button[data-action="open-cp-quick-modal"]');
+    if (!btn) return;
+    openQuickEntryModal(btn.dataset.entryId, 'checkpoint');
+  });
+
+  // Acciones en lista de Punto de Control
+  document.getElementById('cp-runner-list').addEventListener('click', e => {
+    const btn = e.target.closest('button[data-action]');
+    if (!btn) return;
+    const bib = btn.dataset.bib;
+    const callbacks = {
+      onAfterUpdate: () => {
+        renderCheckpointList();
+        renderCheckpointQuickLog();
+        if (state.activeView === 'resultados') renderResults();
+      }
+    };
+    switch (btn.dataset.action) {
+      case 'cp-register-now':
+        registerCheckpointNow(bib, callbacks);
+        break;
+      case 'cp-add-pass-now':
+        addCheckpointPassNow(bib, callbacks);
+        break;
+      case 'cp-add-pass-manual':
+        addCheckpointPassManual(bib, callbacks);
+        break;
+      case 'cp-remove-pass':
+        removeCheckpointPassAt(bib, btn.dataset.passIdx, callbacks);
+        break;
+      case 'cp-toggle-edit':
+        toggleCheckpointEdit(bib);
+        break;
+      case 'cp-save-manual':
+        saveCheckpointManual(bib, callbacks);
+        break;
+      case 'cp-clear':
+        clearCheckpoint(bib, callbacks);
+        break;
+    }
   });
 }
 
@@ -316,6 +404,7 @@ document.addEventListener('DOMContentLoaded', () => {
   updateConnBadge();
   applyLogo();
   updateTimingModuleUI();
+  updateCheckpointModuleUI();
   updateSoundButtonUI();
   updateOfflineBadge();
   initEventDelegation();
@@ -347,10 +436,14 @@ document.addEventListener('DOMContentLoaded', () => {
     showToast('Logo removido');
   });
 
-  // Módulo de cronometraje, vueltas y sonido
+  // Módulo de cronometraje, punto de control, vueltas y sonido
   document.getElementById('toggle-timing').addEventListener('change', e => {
     persistTimingEnabled(e.target.checked);
     updateTimingModuleUI();
+  });
+  document.getElementById('toggle-checkpoint').addEventListener('change', e => {
+    persistCheckpointEnabled(e.target.checked);
+    updateCheckpointModuleUI();
   });
   const onLapsToggle = e => {
     setLapsModeEnabled(e.target.checked, {
@@ -393,6 +486,7 @@ document.addEventListener('DOMContentLoaded', () => {
   // Botón Nuevo Corredor + Modal Corredor
   document.getElementById('btn-new-runner').addEventListener('click', () => openRunnerModal(null));
   document.getElementById('btn-new-runner-llegadas').addEventListener('click', () => openRunnerModal(null));
+  document.getElementById('btn-new-runner-checkpoint').addEventListener('click', () => openRunnerModal(null));
   document.getElementById('btn-runner-modal-close').addEventListener('click', closeRunnerModal);
   document.getElementById('btn-runner-modal-cancel').addEventListener('click', closeRunnerModal);
   document.getElementById('runner-modal').addEventListener('click', e => {
@@ -595,6 +689,7 @@ document.addEventListener('DOMContentLoaded', () => {
   // Exportaciones, TV e Impresión
   document.getElementById('btn-export-event-pdf').addEventListener('click', exportEventPdf);
   document.getElementById('btn-export-arrivals-excel').addEventListener('click', exportArrivalsToExcel);
+  document.getElementById('btn-export-cp-excel').addEventListener('click', exportCheckpointToExcel);
   document.getElementById('btn-export-results-excel').addEventListener('click', exportResultsToExcel);
   document.getElementById('btn-export-podium-pdf').addEventListener('click', exportPodiumPdf);
   document.getElementById('btn-toggle-tv').addEventListener('click', toggleTvMode);
@@ -632,11 +727,48 @@ document.addEventListener('DOMContentLoaded', () => {
     state.arrivalQuery = e.target.value.trim();
     renderArrivalList();
   });
+  document.getElementById('cp-search-input').addEventListener('input', e => {
+    state.checkpointQuery = e.target.value.trim();
+    renderCheckpointList();
+  });
 
   // Botones de sincronización manual
   document.getElementById('btn-refresh-entrega').addEventListener('click', () => syncFromSheet(true, true));
   document.getElementById('btn-refresh-llegadas').addEventListener('click', () => syncFromSheet(true, true));
+  document.getElementById('btn-refresh-checkpoint').addEventListener('click', () => syncFromSheet(true, true));
   document.getElementById('btn-refresh-resultados').addEventListener('click', () => syncFromSheet(true, true));
+
+  // Punto de Control: nombre, entrada rápida, captura sin dorsal, voz y filtros
+  const cpCallbacks = {
+    onAfterUpdate: () => {
+      renderCheckpointList();
+      renderCheckpointQuickLog();
+      if (state.activeView === 'resultados') renderResults();
+    }
+  };
+  document.getElementById('btn-cp-save-name').addEventListener('click', () => saveCheckpointName(cpCallbacks));
+  document.getElementById('btn-cp-quick-register').addEventListener('click', () => quickRegisterCheckpoint(cpCallbacks));
+  document.getElementById('btn-cp-quick-capture').addEventListener('click', () => captureBlankCheckpointTimestamp(cpCallbacks));
+  initCheckpointVoiceDictation(cpCallbacks);
+  document.getElementById('cp-quick-bib-input').addEventListener('keydown', e => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      quickRegisterCheckpoint(cpCallbacks);
+    }
+  });
+  const setCheckpointFilter = filterVal => {
+    state.checkpointFilter = filterVal;
+    document.querySelectorAll('#view-checkpoint .chip-filter').forEach(b => {
+      b.classList.toggle('active', b.dataset.cpfilter === filterVal);
+    });
+    renderCheckpointList();
+  };
+  document.querySelectorAll('#view-checkpoint .chip-filter').forEach(btn => {
+    btn.addEventListener('click', () => setCheckpointFilter(btn.dataset.cpfilter));
+  });
+  document.querySelectorAll('#view-checkpoint .cp-kpi-filter').forEach(card => {
+    card.addEventListener('click', () => setCheckpointFilter(card.dataset.cpfilter));
+  });
 
   // Entrada rápida de dorsales + Captura de tiempo sin dorsal
   const quickCallbacks = {
@@ -752,9 +884,11 @@ document.addEventListener('DOMContentLoaded', () => {
       await gasPost({ action: 'reset' });
       state.runners = [];
       state.arrivalLog = [];
+      state.checkpointLog = [];
       state.offlineQueue = [];
       state.pendingLocalEdits = {};
       state.arrivalEditOpen = {};
+      state.checkpointEditOpen = {};
       state.raceConfig = { ...state.raceConfig, eventStats: null };
       persistRunnersAndConfig();
       persistOfflineQueue();

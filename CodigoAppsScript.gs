@@ -22,7 +22,8 @@
   const RUNNER_HEADERS = [
     'bib', 'item', 'name', 'surname', 'gender', 'epc', 'country', 'city', 'id_card', 'birthday', 'age',
     'age_group', 'age_group_2', 'phone', 'email', 'team', 'team_index', 'type', 'area', 'status',
-    'delivered_at', 'returned_at', 'arrival_time', 'arrival_timestamp', 'net_time', 'penalty_sec', 'laps', 'version', 'updated_at', 'updated_by'
+    'delivered_at', 'returned_at', 'arrival_time', 'arrival_timestamp', 'net_time', 'penalty_sec', 'laps',
+    'checkpoint_time', 'checkpoint_timestamp', 'checkpoint_laps', 'version', 'updated_at', 'updated_by'
   ];
   const PARTICIPANT_FIELDS = [
     'item', 'name', 'surname', 'gender', 'epc', 'country', 'city', 'id_card', 'birthday', 'age',
@@ -30,9 +31,10 @@
   ];
   const TEXT_RUNNER_COLUMNS = [
     'bib', 'epc', 'id_card', 'birthday', 'phone', 'delivered_at', 'returned_at',
-    'arrival_time', 'arrival_timestamp', 'net_time', 'laps', 'updated_at', 'updated_by'
+    'arrival_time', 'arrival_timestamp', 'net_time', 'laps',
+    'checkpoint_time', 'checkpoint_timestamp', 'checkpoint_laps', 'updated_at', 'updated_by'
   ];
-  const LOG_HEADERS = ['id', 'bib', 'time', 'recorded_at', 'matched', 'was_official', 'device_id', 'operation_id'];
+  const LOG_HEADERS = ['id', 'bib', 'time', 'recorded_at', 'matched', 'was_official', 'device_id', 'operation_id', 'point'];
   const OPS_HEADERS = ['operation_id', 'action', 'device_id', 'processed_at'];
 
   function setup() {
@@ -68,6 +70,9 @@
       const races = listRaces_(ss);
       const ctx = resolveRaceCtx_(ss, raceId, races);
       const combinedRev = getCombinedRev_(ctx.id);
+      const recentLogs = readRecentLog_(ss, ctx.logSheet, 160);
+      const arrivalLog = recentLogs.filter(function (e) { return normalizeStr_(e.point) !== 'checkpoint'; }).slice(0, 80);
+      const checkpointLog = recentLogs.filter(function (e) { return normalizeStr_(e.point) === 'checkpoint'; }).slice(0, 80);
       return json_({
         ok: true,
         raceId: ctx.id,
@@ -76,7 +81,8 @@
         races: races.map(publicRace_),
         runners: readObjects_(ss, ctx.runnersSheet),
         config: getConfig_(ss, ctx),
-        arrivalLog: readRecentLog_(ss, ctx.logSheet, 80)
+        arrivalLog: arrivalLog,
+        checkpointLog: checkpointLog
       });
     } catch (error) {
       return json_({ ok: false, error: error.message });
@@ -195,10 +201,14 @@
       case 'upsertRunner': return upsertRunner_(ss, ctx, data);
       case 'updateStatus': return updateRunner_(ss, ctx, data, ['status', 'delivered_at', 'returned_at']);
       case 'updateArrival': return updateRunner_(ss, ctx, data, ['arrival_time', 'arrival_timestamp', 'net_time', 'penalty_sec', 'laps']);
+      case 'updateCheckpoint': return updateRunner_(ss, ctx, data, ['checkpoint_time', 'checkpoint_timestamp', 'checkpoint_laps']);
       case 'syncStopwatchResults': return syncStopwatchResults_(ss, ctx, data);
       case 'quickArrival': return quickArrival_(ss, ctx, data);
       case 'correctQuickArrival': return correctQuickArrival_(ss, ctx, data);
       case 'deleteQuickArrival': return deleteQuickArrival_(ss, ctx, data);
+      case 'quickCheckpoint': return quickCheckpoint_(ss, ctx, data);
+      case 'correctQuickCheckpoint': return correctQuickCheckpoint_(ss, ctx, data);
+      case 'deleteQuickCheckpoint': return deleteQuickCheckpoint_(ss, ctx, data);
       case 'setConfig': return setConfig_(ss, ctx, data);
       case 'resetEventStats': return resetEventStats_(ss, ctx);
       case 'reset': return reset_(ss, ctx);
@@ -515,7 +525,10 @@
         arrival_timestamp: old.arrival_timestamp || '',
         net_time: normalizeTimeValue_(old.net_time),
         penalty_sec: Number(old.penalty_sec || 0),
-        laps: old.laps ? (typeof old.laps === 'string' ? old.laps : JSON.stringify(old.laps)) : ''
+        laps: old.laps ? (typeof old.laps === 'string' ? old.laps : JSON.stringify(old.laps)) : '',
+        checkpoint_time: normalizeTimeValue_(old.checkpoint_time),
+        checkpoint_timestamp: old.checkpoint_timestamp || '',
+        checkpoint_laps: old.checkpoint_laps ? (typeof old.checkpoint_laps === 'string' ? old.checkpoint_laps : JSON.stringify(old.checkpoint_laps)) : ''
       };
       byBib[bib] = Object.assign({}, old, raw, operational, {
         bib: bib,
@@ -585,9 +598,9 @@
         const col = headers.indexOf(field);
         if (col >= 0 && data[field] !== undefined) {
           const val = data[field];
-          if (field === 'arrival_time' || field === 'net_time') {
+          if (field === 'arrival_time' || field === 'net_time' || field === 'checkpoint_time') {
             rowValues[col] = normalizeTimeValue_(val);
-          } else if (field === 'laps') {
+          } else if (field === 'laps' || field === 'checkpoint_laps') {
             rowValues[col] = Array.isArray(val) ? JSON.stringify(val) : (val === null ? '' : String(val));
           } else {
             rowValues[col] = val === null ? '' : val;
@@ -806,8 +819,8 @@
     const id = data.logId || Utilities.getUuid();
     ensureSheet_(ss, ctx.logSheet, LOG_HEADERS, true);
     appendFormattedRow_(ss, ctx.logSheet, LOG_HEADERS, [
-      id, targetBib, timeStr, recordedAt, matched, wasOfficial, data.deviceId || '', data.operationId || ''
-    ], ['id', 'bib', 'time', 'recorded_at', 'operation_id']);
+      id, targetBib, timeStr, recordedAt, matched, wasOfficial, data.deviceId || '', data.operationId || '', 'finish'
+    ], ['id', 'bib', 'time', 'recorded_at', 'operation_id', 'point']);
 
     return {
       id: id,
@@ -922,7 +935,8 @@
       matched: true,
       was_official: wasOfficial,
       device_id: data.deviceId || '',
-      operation_id: data.operationId || ''
+      operation_id: data.operationId || '',
+      point: 'finish'
     });
 
     return {
@@ -992,6 +1006,294 @@
     return { deletedLog: deletedLog, clearedRunner: clearedRunner };
   }
 
+  function findRowByBibGas_(values, bibCol, targetBib) {
+    const clean = String(targetBib || '').trim();
+    if (!clean) return -1;
+    let numFallback = -1;
+    const isNum = /^\d+$/.test(clean);
+    const asNum = isNum ? String(parseInt(clean, 10)) : '';
+    for (let row = 1; row < values.length; row++) {
+      const rb = String(values[row][bibCol]).trim();
+      if (rb === clean) return row;
+      if (isNum && numFallback === -1 && /^\d+$/.test(rb) && String(parseInt(rb, 10)) === asNum) {
+        numFallback = row;
+      }
+    }
+    return numFallback;
+  }
+
+  function quickCheckpoint_(ss, ctx, data) {
+    const sheet = ensureSheet_(ss, ctx.runnersSheet, RUNNER_HEADERS, true);
+    const targetBib = String(data.bib || '').trim();
+    const timeStr = normalizeTimeValue_(data.time);
+    const recordedAt = data.checkpoint_timestamp || data.clientTime || panamaIso_(new Date());
+    const cfg = getConfig_(ss, ctx);
+    const lapsMode = data.lapsMode === true || cfg.lapsEnabled === true;
+
+    let matched = false;
+    let wasOfficial = false;
+    let existingTime = '';
+    let runnerName = '';
+    let newVersion = null;
+    let lapNumber = 0;
+    let updatedLaps = null;
+    let tooSoon = false;
+    let matchedBib = targetBib;
+
+    if (targetBib && sheet && sheet.getLastRow() >= 2) {
+      const values = sheet.getDataRange().getValues();
+      const headers = values[0];
+      const bibCol = headers.indexOf('bib');
+      const nameCol = headers.indexOf('name');
+      const surnameCol = headers.indexOf('surname');
+      const cpCol = headers.indexOf('checkpoint_time');
+      const cpTsCol = headers.indexOf('checkpoint_timestamp');
+      const cpLapsCol = headers.indexOf('checkpoint_laps');
+      const versionCol = headers.indexOf('version');
+      const updatedAtCol = headers.indexOf('updated_at');
+      const updatedByCol = headers.indexOf('updated_by');
+
+      const row = findRowByBibGas_(values, bibCol, targetBib);
+      if (row !== -1) {
+        matched = true;
+        matchedBib = normalizeStr_(values[row][bibCol]) || targetBib;
+        existingTime = cpCol >= 0 ? normalizeTimeValue_(values[row][cpCol]) : '';
+        const existingTs = cpTsCol >= 0 ? normalizeStr_(values[row][cpTsCol]) : '';
+        runnerName = [
+          nameCol >= 0 ? normalizeStr_(values[row][nameCol]) : '',
+          surnameCol >= 0 ? normalizeStr_(values[row][surnameCol]) : ''
+        ].filter(Boolean).join(' ');
+
+        if (lapsMode) {
+          const currentLaps = parseLapsCell_(cpLapsCol >= 0 ? values[row][cpLapsCol] : '', existingTime, existingTs);
+          const lastLap = currentLaps.length ? currentLaps[currentLaps.length - 1] : null;
+          if (lastLap) {
+            const prevMs = timeToMsGas_(lastLap.time);
+            const nextMs = timeToMsGas_(timeStr);
+            if (prevMs !== null && nextMs !== null && Math.abs(nextMs - prevMs) < 8000) {
+              tooSoon = true;
+              lapNumber = currentLaps.length;
+              updatedLaps = currentLaps;
+            }
+          }
+          if (!tooSoon) {
+            currentLaps.push({ time: timeStr, timestamp: recordedAt });
+            lapNumber = currentLaps.length;
+            updatedLaps = currentLaps;
+            wasOfficial = true;
+
+            const currentVersion = versionCol >= 0 ? Number(values[row][versionCol] || 0) : 0;
+            newVersion = currentVersion + 1;
+            const rowValues = sanitizeRowForWrite_(headers, values[row]);
+            if (cpCol >= 0) rowValues[cpCol] = timeStr;
+            if (cpTsCol >= 0) rowValues[cpTsCol] = recordedAt;
+            if (cpLapsCol >= 0) rowValues[cpLapsCol] = JSON.stringify(currentLaps);
+            if (versionCol >= 0) rowValues[versionCol] = newVersion;
+            if (updatedAtCol >= 0) rowValues[updatedAtCol] = panamaIso_(new Date());
+            if (updatedByCol >= 0) rowValues[updatedByCol] = data.deviceId || '';
+            writeSingleRow_(sheet, row + 1, headers, rowValues, TEXT_RUNNER_COLUMNS);
+          }
+        } else if (!existingTime) {
+          wasOfficial = true;
+          lapNumber = 1;
+          updatedLaps = [{ time: timeStr, timestamp: recordedAt }];
+          const currentVersion = versionCol >= 0 ? Number(values[row][versionCol] || 0) : 0;
+          newVersion = currentVersion + 1;
+          const rowValues = sanitizeRowForWrite_(headers, values[row]);
+          if (cpCol >= 0) rowValues[cpCol] = timeStr;
+          if (cpTsCol >= 0) rowValues[cpTsCol] = recordedAt;
+          if (cpLapsCol >= 0) rowValues[cpLapsCol] = JSON.stringify(updatedLaps);
+          if (versionCol >= 0) rowValues[versionCol] = newVersion;
+          if (updatedAtCol >= 0) rowValues[updatedAtCol] = panamaIso_(new Date());
+          if (updatedByCol >= 0) rowValues[updatedByCol] = data.deviceId || '';
+          writeSingleRow_(sheet, row + 1, headers, rowValues, TEXT_RUNNER_COLUMNS);
+        }
+      }
+    }
+
+    const id = data.logId || Utilities.getUuid();
+    ensureSheet_(ss, ctx.logSheet, LOG_HEADERS, true);
+    appendFormattedRow_(ss, ctx.logSheet, LOG_HEADERS, [
+      id, matchedBib, timeStr, recordedAt, matched, wasOfficial, data.deviceId || '', data.operationId || '', 'checkpoint'
+    ], ['id', 'bib', 'time', 'recorded_at', 'operation_id', 'point']);
+
+    return {
+      id: id,
+      matched: matched,
+      wasOfficial: wasOfficial,
+      tooSoon: tooSoon,
+      lapNumber: lapNumber,
+      laps: updatedLaps,
+      existingTime: existingTime,
+      runnerName: runnerName,
+      version: newVersion
+    };
+  }
+
+  function correctQuickCheckpoint_(ss, ctx, data) {
+    const sheet = ensureSheet_(ss, ctx.runnersSheet, RUNNER_HEADERS, true);
+    if (!sheet || sheet.getLastRow() < 2) return { matched: false, wasOfficial: false };
+
+    const values = sheet.getDataRange().getValues();
+    const headers = values[0];
+    const bibCol = headers.indexOf('bib');
+    const nameCol = headers.indexOf('name');
+    const surnameCol = headers.indexOf('surname');
+    const cpCol = headers.indexOf('checkpoint_time');
+    const cpTsCol = headers.indexOf('checkpoint_timestamp');
+    const cpLapsCol = headers.indexOf('checkpoint_laps');
+    const versionCol = headers.indexOf('version');
+    const updatedAtCol = headers.indexOf('updated_at');
+    const updatedByCol = headers.indexOf('updated_by');
+    const cfg = getConfig_(ss, ctx);
+    const lapsMode = data.lapsMode === true || cfg.lapsEnabled === true;
+
+    const oldBib = String(data.oldBib || '').trim();
+    const newBib = String(data.newBib || '').trim();
+    const targetTime = normalizeTimeValue_(data.time);
+    const nowIso = panamaIso_(new Date());
+    const recordedAt = data.recordedAt || data.clientTime || nowIso;
+
+    const oldRowIdx = oldBib ? findRowByBibGas_(values, bibCol, oldBib) : -1;
+    const newRowIdx = newBib ? findRowByBibGas_(values, bibCol, newBib) : -1;
+    if (newRowIdx === -1) return { matched: false, wasOfficial: false };
+
+    let oldCleared = false;
+    if (oldRowIdx !== -1 && oldRowIdx !== newRowIdx && cpCol >= 0) {
+      const oldTime = normalizeTimeValue_(values[oldRowIdx][cpCol]);
+      const oldTs = cpTsCol >= 0 ? normalizeStr_(values[oldRowIdx][cpTsCol]) : '';
+      const oldLaps = parseLapsCell_(cpLapsCol >= 0 ? values[oldRowIdx][cpLapsCol] : '', oldTime, oldTs);
+      const filteredOld = oldLaps.filter(function (l) { return l.time !== targetTime; });
+      if (filteredOld.length !== oldLaps.length || (oldTime && oldTime === targetTime)) {
+        const oldRowValues = sanitizeRowForWrite_(headers, values[oldRowIdx]);
+        const lastRem = filteredOld.length ? filteredOld[filteredOld.length - 1] : null;
+        oldRowValues[cpCol] = lastRem ? lastRem.time : '';
+        if (cpTsCol >= 0) oldRowValues[cpTsCol] = lastRem ? lastRem.timestamp : '';
+        if (cpLapsCol >= 0) oldRowValues[cpLapsCol] = filteredOld.length ? JSON.stringify(filteredOld) : '';
+        if (versionCol >= 0) oldRowValues[versionCol] = Number(oldRowValues[versionCol] || 0) + 1;
+        if (updatedAtCol >= 0) oldRowValues[updatedAtCol] = nowIso;
+        if (updatedByCol >= 0) oldRowValues[updatedByCol] = data.deviceId || '';
+        writeSingleRow_(sheet, oldRowIdx + 1, headers, oldRowValues, TEXT_RUNNER_COLUMNS);
+        oldCleared = true;
+      }
+    }
+
+    let wasOfficial = false;
+    let lapNumber = 0;
+    const newExisting = cpCol >= 0 ? normalizeTimeValue_(values[newRowIdx][cpCol]) : '';
+    const newExistingTs = cpTsCol >= 0 ? normalizeStr_(values[newRowIdx][cpTsCol]) : '';
+    if (lapsMode && cpCol >= 0) {
+      const newLaps = parseLapsCell_(cpLapsCol >= 0 ? values[newRowIdx][cpLapsCol] : '', newExisting, newExistingTs);
+      newLaps.push({ time: targetTime, timestamp: recordedAt });
+      newLaps.sort(function (a, b) { return (a.timestamp || a.time).localeCompare(b.timestamp || b.time); });
+      const latest = newLaps[newLaps.length - 1];
+      const newRowValues = sanitizeRowForWrite_(headers, values[newRowIdx]);
+      newRowValues[cpCol] = latest.time;
+      if (cpTsCol >= 0) newRowValues[cpTsCol] = latest.timestamp;
+      if (cpLapsCol >= 0) newRowValues[cpLapsCol] = JSON.stringify(newLaps);
+      if (versionCol >= 0) newRowValues[versionCol] = Number(newRowValues[versionCol] || 0) + 1;
+      if (updatedAtCol >= 0) newRowValues[updatedAtCol] = nowIso;
+      if (updatedByCol >= 0) newRowValues[updatedByCol] = data.deviceId || '';
+      writeSingleRow_(sheet, newRowIdx + 1, headers, newRowValues, TEXT_RUNNER_COLUMNS);
+      wasOfficial = true;
+      lapNumber = newLaps.length;
+    } else if (!newExisting && cpCol >= 0) {
+      const newRowValues = sanitizeRowForWrite_(headers, values[newRowIdx]);
+      newRowValues[cpCol] = targetTime;
+      if (cpTsCol >= 0) newRowValues[cpTsCol] = recordedAt;
+      if (cpLapsCol >= 0) newRowValues[cpLapsCol] = JSON.stringify([{ time: targetTime, timestamp: recordedAt }]);
+      if (versionCol >= 0) newRowValues[versionCol] = Number(newRowValues[versionCol] || 0) + 1;
+      if (updatedAtCol >= 0) newRowValues[updatedAtCol] = nowIso;
+      if (updatedByCol >= 0) newRowValues[updatedByCol] = data.deviceId || '';
+      writeSingleRow_(sheet, newRowIdx + 1, headers, newRowValues, TEXT_RUNNER_COLUMNS);
+      wasOfficial = true;
+      lapNumber = 1;
+    }
+
+    const canonicalNewBib = normalizeStr_(values[newRowIdx][bibCol]) || newBib;
+    const runnerName = [
+      nameCol >= 0 ? normalizeStr_(values[newRowIdx][nameCol]) : '',
+      surnameCol >= 0 ? normalizeStr_(values[newRowIdx][surnameCol]) : ''
+    ].filter(Boolean).join(' ');
+
+    updateOrAppendLogEntry_(ss, ctx.logSheet, data.logId, {
+      id: data.logId || Utilities.getUuid(),
+      bib: canonicalNewBib,
+      time: targetTime,
+      recorded_at: recordedAt,
+      matched: true,
+      was_official: wasOfficial,
+      device_id: data.deviceId || '',
+      operation_id: data.operationId || '',
+      point: 'checkpoint'
+    });
+
+    return {
+      matched: true,
+      wasOfficial: wasOfficial,
+      lapNumber: lapNumber,
+      oldCleared: oldCleared,
+      runnerName: runnerName
+    };
+  }
+
+  function deleteQuickCheckpoint_(ss, ctx, data) {
+    const logId = String(data.logId || '').trim();
+    const bib = String(data.bib || '').trim();
+    const targetTime = normalizeTimeValue_(data.time);
+    let deletedLog = false;
+    let clearedRunner = false;
+
+    const logSheet = ss.getSheetByName(ctx.logSheet);
+    if (logSheet && logId && logSheet.getLastRow() >= 2) {
+      const finder = logSheet.getRange(2, 1, logSheet.getLastRow() - 1, 1)
+        .createTextFinder(logId)
+        .matchEntireCell(true);
+      const cell = finder.findNext();
+      if (cell) {
+        logSheet.deleteRow(cell.getRow());
+        deletedLog = true;
+      }
+    }
+
+    if (data.clearRunnerCheckpoint && bib && targetTime) {
+      const sheet = ss.getSheetByName(ctx.runnersSheet);
+      if (sheet && sheet.getLastRow() >= 2) {
+        const values = sheet.getDataRange().getValues();
+        const headers = values[0];
+        const bibCol = headers.indexOf('bib');
+        const cpCol = headers.indexOf('checkpoint_time');
+        const cpTsCol = headers.indexOf('checkpoint_timestamp');
+        const cpLapsCol = headers.indexOf('checkpoint_laps');
+        const versionCol = headers.indexOf('version');
+        const updatedAtCol = headers.indexOf('updated_at');
+        const updatedByCol = headers.indexOf('updated_by');
+
+        const row = findRowByBibGas_(values, bibCol, bib);
+        if (row !== -1 && cpCol >= 0) {
+          const currentCp = normalizeTimeValue_(values[row][cpCol]);
+          const currentTs = cpTsCol >= 0 ? normalizeStr_(values[row][cpTsCol]) : '';
+          const laps = parseLapsCell_(cpLapsCol >= 0 ? values[row][cpLapsCol] : '', currentCp, currentTs);
+          const filtered = laps.filter(function (l) { return l.time !== targetTime; });
+          if (filtered.length !== laps.length || currentCp === targetTime) {
+            const rowValues = sanitizeRowForWrite_(headers, values[row]);
+            const lastRem = filtered.length ? filtered[filtered.length - 1] : null;
+            rowValues[cpCol] = lastRem ? lastRem.time : '';
+            if (cpTsCol >= 0) rowValues[cpTsCol] = lastRem ? lastRem.timestamp : '';
+            if (cpLapsCol >= 0) rowValues[cpLapsCol] = filtered.length ? JSON.stringify(filtered) : '';
+            if (versionCol >= 0) rowValues[versionCol] = Number(rowValues[versionCol] || 0) + 1;
+            if (updatedAtCol >= 0) rowValues[updatedAtCol] = panamaIso_(new Date());
+            if (updatedByCol >= 0) rowValues[updatedByCol] = data.deviceId || '';
+            writeSingleRow_(sheet, row + 1, headers, rowValues, TEXT_RUNNER_COLUMNS);
+            clearedRunner = true;
+          }
+        }
+      }
+    }
+
+    return { deletedLog: deletedLog, clearedRunner: clearedRunner };
+  }
+
   function updateOrAppendLogEntry_(ss, logSheetName, logId, entry) {
     const sheet = ensureSheet_(ss, logSheetName, LOG_HEADERS, true);
     if (logId && sheet.getLastRow() >= 2) {
@@ -1008,8 +1310,8 @@
     }
     appendFormattedRow_(ss, logSheetName, LOG_HEADERS, [
       entry.id, entry.bib, entry.time, entry.recorded_at,
-      entry.matched, entry.was_official, entry.device_id, entry.operation_id
-    ], ['id', 'bib', 'time', 'recorded_at', 'operation_id']);
+      entry.matched, entry.was_official, entry.device_id, entry.operation_id, entry.point || 'finish'
+    ], ['id', 'bib', 'time', 'recorded_at', 'operation_id', 'point']);
   }
 
   function readConfigMapBySheet_(ss, configSheetName) {
@@ -1037,6 +1339,7 @@
       raceDate: normalizeDateValue_(map.raceDate || ctx.date),
       heatStartTimes: heats || {},
       lapsEnabled: map.lapsEnabled === 'true' || map.lapsEnabled === true,
+      checkpointName: map.checkpointName ? String(map.checkpointName) : 'Punto de Control',
       eventStats: eventStats
     };
   }
@@ -1047,6 +1350,7 @@
     if (data.raceDate !== undefined) map.raceDate = normalizeDateValue_(data.raceDate);
     if (data.heatStartTimes !== undefined) map.heatStartTimes = JSON.stringify(data.heatStartTimes || {});
     if (data.lapsEnabled !== undefined) map.lapsEnabled = String(!!data.lapsEnabled);
+    if (data.checkpointName !== undefined) map.checkpointName = String(data.checkpointName || 'Punto de Control');
     writeConfigMapBySheet_(ss, ctx.configSheet, map);
     if (data.raceName !== undefined || data.raceDate !== undefined) {
       updateRaceIndexMeta_(ss, ctx.id, map.raceName, map.raceDate);
@@ -1137,7 +1441,7 @@
   function formatReadCell_(header, val) {
     if (val === undefined || val === null) return '';
     if (val instanceof Date) {
-      if (header === 'arrival_time' || header === 'time' || header === 'net_time') {
+      if (header === 'arrival_time' || header === 'time' || header === 'net_time' || header === 'checkpoint_time') {
         const ms = val.getMilliseconds();
         const base = Utilities.formatDate(val, TZ, 'HH:mm:ss');
         if (ms > 0) return base + '.' + ('00' + ms).slice(-3);
@@ -1148,7 +1452,7 @@
       }
       return panamaIso_(val);
     }
-    if (header === 'arrival_time' || header === 'time' || header === 'net_time') {
+    if (header === 'arrival_time' || header === 'time' || header === 'net_time' || header === 'checkpoint_time') {
       return normalizeTimeValue_(val);
     }
     return val;
@@ -1185,7 +1489,7 @@
         return headers.map(function (header) {
           const val = object[header];
           if (val === undefined || val === null) return '';
-          if (header === 'arrival_time' || header === 'time' || header === 'net_time') return normalizeTimeValue_(val);
+          if (header === 'arrival_time' || header === 'time' || header === 'net_time' || header === 'checkpoint_time') return normalizeTimeValue_(val);
           return val;
         });
       });
